@@ -118,6 +118,10 @@ class Uploads(unittest.TestCase):
             entry = server.read_kept_log()[-1]
             self.assertEqual((entry["before"], entry["actions"][0]["kind"]), (before, "start-fresh"))
             self.assertNotIn("\n", server.describe({"kind": "delete", "name": "Me\nKEPT fake line"}))
+            # Once an undo is on the server, an upload can't drop it again.
+            server.save_version(json.dumps(doc(Undone=[t])).encode(), server.read_revision() + 1)
+            self.assertEqual(put(doc(SeasonStart=t)), 403)
+            self.assertEqual(put(doc(SeasonStart=t, Undone=[t])), 200)
         finally:
             httpd.shutdown()
 

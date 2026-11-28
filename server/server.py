@@ -458,8 +458,10 @@ class Handler(BaseHTTPRequestHandler):
             if old_body is not None:
                 try:
                     old_doc = json.loads(old_body)
-                    # Only `server.py undo` adds to Undone; a PC never does. An upload that does is refused.
-                    if any(not in_list(u, old_doc.get("Undone") or []) for u in undone):
+                    # Only `server.py undo` changes Undone; a PC carries it on unchanged (the mod's merge keeps
+                    # every entry). An upload that adds to it or drops from it is refused.
+                    have = old_doc.get("Undone") or []
+                    if any(not in_list(u, have) for u in undone) or any(not in_list(u, undone) for u in have):
                         return self.error(403, "Undone can only be changed on the server")
                     actions = destructive_changes(old_doc, doc)
                 except Exception as e:
