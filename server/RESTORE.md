@@ -15,6 +15,11 @@ a shell on the server can run that.
 
 This only covers changes uploaded after the server got this version of `server.py`.
 
+A PC can't excuse its own wipe. The server judges an upload against the list of undone actions it
+already has, and refuses an upload that tries to add to that list (`403`). If the server can't check
+an upload at all, it keeps the version before it anyway, logged as "couldn't check it". That one
+isn't undone with `undo`: put it back by hand (see the end of this page).
+
 ## Undoing one
 
 Run these on the server, in the folder with `docker-compose.yml`, while the container is running.

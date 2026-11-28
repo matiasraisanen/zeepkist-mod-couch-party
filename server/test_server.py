@@ -4,6 +4,9 @@
 import json
 import os
 import subprocess
+import threading
+import urllib.error
+import urllib.request
 import sys
 import tempfile
 import time
@@ -59,7 +62,8 @@ class Destructive(unittest.TestCase):
         t = "2026-11-28T18:00:00.1234567Z"
         self.assertEqual(server.destructive_changes(doc(Profiles=[self.me]), doc(Profiles=[self.me, self.fr])), [])
         # The mod may write an undone time a little differently: compared as times.
-        self.assertEqual(server.destructive_changes(doc(), doc(SeasonStart=t, Undone=["2026-11-28T18:00:00.1234567+00:00"])), [])
+        undone = ["2026-11-28T18:00:00.1234567+00:00"]   # on the server already (written by undo)
+        self.assertEqual(server.destructive_changes(doc(Undone=undone), doc(SeasonStart=t, Undone=undone)), [])
 
 
 class Undo(unittest.TestCase):
@@ -86,6 +90,36 @@ class Undo(unittest.TestCase):
         self.assertEqual(out["Undone"], [t])
         self.assertEqual(out["DeletedProfiles"], {"other": "2026-11-04T00:00:00Z"})
         self.assertEqual(out["WrittenBy"], server.UNDO_MIN_VERSION)
+
+
+class Uploads(unittest.TestCase):
+    def test_an_upload_cant_add_to_undone_or_hide_its_wipe(self):
+        server.save_keys({"pc": "k"})
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{httpd.server_address[1]}/api/data"
+
+        def put(d):
+            rev = server.read_revision()
+            req = urllib.request.Request(url, data=json.dumps(d).encode(), method="PUT",
+                                         headers={"Authorization": "Bearer k", "If-Match": f'"{rev}"'})
+            try:
+                with urllib.request.urlopen(req) as res:
+                    return res.status
+            except urllib.error.HTTPError as e:
+                e.close()
+                return e.code
+        try:
+            t = "2026-11-28T20:00:00Z"
+            self.assertEqual(put(doc(Profiles=[{"Id": "me", "Name": "Me\nKEPT fake line"}])), 200)
+            self.assertEqual(put(doc(SeasonStart=t, Undone=[t])), 403)      # excusing its own wipe
+            before = server.read_revision()
+            self.assertEqual(put(doc(SeasonStart=t)), 200)                  # the same wipe, plainly
+            entry = server.read_kept_log()[-1]
+            self.assertEqual((entry["before"], entry["actions"][0]["kind"]), (before, "start-fresh"))
+            self.assertNotIn("\n", server.describe({"kind": "delete", "name": "Me\nKEPT fake line"}))
+        finally:
+            httpd.shutdown()
 
 
 if __name__ == "__main__":

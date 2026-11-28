@@ -144,9 +144,10 @@ def in_list(stamp, stamps):
 
 def destructive_changes(old, new):
     """What an upload wipes compared with the version before it: Start fresh, deleted and reset players.
-    Each with the mod's own timestamp ("stamp") of it, which is what an undo names."""
+    Each with the mod's own timestamp ("stamp") of it, which is what an undo names. Only the server's own
+    list of undone actions (in the version before) counts: an upload can't excuse itself."""
     actions = []
-    undone = new.get("Undone") or []
+    undone = old.get("Undone") or []
     fresh = None
     if when(new.get("SeasonStart")) > when(old.get("SeasonStart")) and not in_list(new.get("SeasonStart"), undone):
         fresh = new["SeasonStart"]
@@ -200,7 +201,7 @@ def read_current():
 
 def is_undone(entry, current):
     undone = current.get("Undone") or []
-    return all(in_list(a["stamp"], undone) for a in entry["actions"])
+    return all(in_list(a["stamp"], undone) for a in entry["actions"] if a.get("stamp"))
 
 
 def version_tuple(v):
@@ -253,7 +254,7 @@ def list_kept():
     current = read_current()
     for e in entries:
         state = "  (undone)" if is_undone(e, current) else ""
-        print(f"before revision {e['before']}  {e['at']}  by {e['by']}: {', '.join(describe(a) for a in e['actions'])}{state}")
+        print(f"before revision {e['before']}  {e['at']}  by {printable(e['by'])}: {', '.join(describe(a) for a in e['actions'])}{state}")
         print(f"    {e['file']}")
 
 
@@ -263,6 +264,9 @@ def undo(before: int, anyway: bool):
     if not matches:
         sys.exit(f"Nothing kept before revision {before}. See: python server.py kept")
     entry = matches[-1]
+    if not any(a.get("stamp") for a in entry["actions"]):
+        sys.exit(f"Revision {before} was kept because its upload couldn't be checked; there is nothing to undo "
+                 f"automatically. The file is in history/kept/ (see RESTORE.md, Rolling back to any version).")
     with data_lock():
         current = read_current()
         if is_undone(entry, current):
@@ -289,10 +293,17 @@ def undo(before: int, anyway: bool):
     print("comes back from each PC's own copy as it syncs.")
 
 
+def printable(text):
+    """A player's name for the log and the terminal: no control characters (they could fake log lines)."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f]", "?", str(text))[:60]
+
+
 def describe(action):
-    if action["kind"] == "start-fresh":
+    if action.get("kind") == "start-fresh":
         return "Start fresh" + (" (profiles too)" if action.get("profiles") else " (stats and leaderboards)")
-    return f"{action['kind']} {action.get('name') or action.get('profile')}"
+    if action.get("kind") == "unchecked":
+        return "an upload that couldn't be checked"
+    return f"{printable(action.get('kind'))} {printable(action.get('name') or action.get('profile'))}"
 
 
 # ---------------------------------------------------------------- keys
@@ -424,6 +435,10 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             return self.error(400, f"invalid data: {e}")
 
+        undone = doc.get("Undone") or []
+        if not isinstance(undone, list):
+            return self.error(400, "invalid data: Undone")
+
         if_match = (self.headers.get("If-Match") or "").strip().strip('"')
         if not if_match:
             return self.error(428, "If-Match header required")
@@ -439,16 +454,27 @@ class Handler(BaseHTTPRequestHandler):
             if current > 0 and os.path.exists(DATA_FILE):
                 with open(DATA_FILE, "rb") as f:
                     old_body = f.read()
-            save_version(body, revision)
+            actions = []
             if old_body is not None:
                 try:
-                    actions = destructive_changes(json.loads(old_body), doc)
-                    if actions:
-                        kept = keep_before(old_body, current, revision, who, actions)
-                except Exception as e:  # never let this stop an upload
-                    self.log_message("Could not check revision %d for wipes: %s", revision, e)
+                    old_doc = json.loads(old_body)
+                    # Only `server.py undo` adds to Undone; a PC never does. An upload that does is refused.
+                    if any(not in_list(u, old_doc.get("Undone") or []) for u in undone):
+                        return self.error(403, "Undone can only be changed on the server")
+                    actions = destructive_changes(old_doc, doc)
+                except Exception as e:
+                    # Couldn't tell: keep the version before for good, to be safe.
+                    self.log_message("Could not check revision %d for wipes (%s): keeping the one before", revision, printable(e))
+                    actions = [{"kind": "unchecked", "stamp": None}]
+            elif undone:
+                return self.error(403, "Undone can only be changed on the server")
+            save_version(body, revision)
+            if actions:
+                kept = keep_before(old_body, current, revision, who, actions)
         self.log_message("PUT by %s: revision %d (%d bytes)", who, revision, length)
-        if kept:
+        if kept and kept["actions"][0]["kind"] == "unchecked":
+            self.log_message("KEPT revision %d for good (couldn't check it)", kept["before"])
+        elif kept:
             self.log_message("KEPT revision %d for good: %s by %s (undo: python /app/server.py undo %d)",
                              kept["before"], ", ".join(describe(a) for a in kept["actions"]), who, kept["before"])
         self.send(200, json.dumps({"revision": revision}).encode(), headers={"ETag": f'"{revision}"'})
