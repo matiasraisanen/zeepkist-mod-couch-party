@@ -7,7 +7,8 @@ its own copy so the mod still works offline.
 - One Python file, standard library only, runs in Docker.
 - One key per PC. Remove a key to cut that PC off.
 - Uploads based on an old version are refused, so two PCs syncing at once can't overwrite each other.
-- The last 100 versions are kept in `data/history/`.
+- Every version from the last 30 days (and the newest 100) is kept in `data/history/`. The version from before
+  every Start fresh, Delete or Reset is kept for good, and those can be undone: see [RESTORE.md](RESTORE.md).
 
 ## Setup (Docker + Apache)
 
@@ -103,7 +104,8 @@ Everything lives in `data/` (not in git):
 |---|---|
 | `couchparty.json` | The current synced data |
 | `revision.txt` | Version number of the current data |
-| `history/rev-*.json` | The last 100 versions. Copy one over `couchparty.json` (and bump `revision.txt`) to roll back. |
+| `history/rev-*.json` | Every version from the last 30 days, and the newest 100 |
+| `history/kept/` | The version from before each Start fresh, Delete or Reset, kept forever, and `log.jsonl` saying who did what. Undo one with `server.py undo` ([RESTORE.md](RESTORE.md)) |
 | `keys.json` | PC names and their keys |
 
 ## Settings
@@ -112,6 +114,7 @@ Environment variables (set them in `docker-compose.yml` under `environment:`):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HISTORY` | 100 | How many old versions to keep |
+| `HISTORY` | 100 | Old versions always kept, newest first |
+| `HISTORY_DAYS` | 30 | ...and every version younger than this many days |
 | `MAX_BODY` | 20 MB | Largest accepted upload |
 | `PORT` | 8787 | Port inside the container |

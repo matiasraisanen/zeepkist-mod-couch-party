@@ -218,6 +218,9 @@ namespace CouchParty
 
         /// <summary>Profiles deleted for good (id -> when, UTC), so a PC that still has one doesn't bring it back. Synced.</summary>
         public Dictionary<string, DateTime> DeletedProfiles { get; set; } = new Dictionary<string, DateTime>();
+
+        /// <summary>Wipes, deletes and resets undone on the server (their times; see SyncDoc.Undone). Synced.</summary>
+        public List<DateTime> Undone { get; set; } = new List<DateTime>();
     }
 
     /// <summary>A PC's name: the name of its sync key on the server.</summary>
@@ -448,6 +451,7 @@ namespace CouchParty
             if (Profiles.MachineNames == null) Profiles.MachineNames = new Dictionary<string, MachineName>();
             if (Profiles.JoinedProfiles == null) Profiles.JoinedProfiles = new Dictionary<string, string>();
             if (Profiles.DeletedProfiles == null) Profiles.DeletedProfiles = new Dictionary<string, DateTime>();
+            if (Profiles.Undone == null) Profiles.Undone = new List<DateTime>();
             bool upgraded = false;
             // Archiving is gone (1.2.0): archived profiles are ordinary ones again.
             if (Profiles.LoadedLegacyArchived != null)
@@ -650,6 +654,7 @@ namespace CouchParty
             MachineNames = Profiles.MachineNames,
             JoinedProfiles = Profiles.JoinedProfiles,
             DeletedProfiles = Profiles.DeletedProfiles,
+            Undone = Profiles.Undone,
         });
 
         /// <summary>Takes merged data. Player 1-4 assignments and outfits stay as they are on this PC.</summary>
@@ -681,6 +686,7 @@ namespace CouchParty
             Profiles.MachineNames = doc.MachineNames ?? new Dictionary<string, MachineName>();
             Profiles.JoinedProfiles = joined;
             Profiles.DeletedProfiles = doc.DeletedProfiles ?? new Dictionary<string, DateTime>();
+            Profiles.Undone = doc.Undone ?? new List<DateTime>();
             foreach (var id in Profiles.DeletedProfiles.Keys) Session.ForgetProfile(id);
             for (int i = 0; i < 4; i++)
             {

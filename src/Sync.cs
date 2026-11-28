@@ -37,6 +37,13 @@ namespace CouchParty
         /// <summary>Profiles deleted for good: id -> when (UTC).</summary>
         public Dictionary<string, DateTime> DeletedProfiles { get; set; } = new Dictionary<string, DateTime>();
 
+        /// <summary>
+        /// Wipes, deletes and resets undone on the server (`server.py undo`, server/RESTORE.md): their timestamps.
+        /// The merge ignores a Start fresh, deleted player or reset with one of these times, so data restored
+        /// from before it sticks. Only added on the server, never by the mod; kept forever.
+        /// </summary>
+        public List<DateTime> Undone { get; set; } = new List<DateTime>();
+
         private static readonly JsonSerializerSettings Settings = new JsonSerializerSettings
         {
             NullValueHandling = NullValueHandling.Ignore,
@@ -264,9 +271,22 @@ namespace CouchParty
         {
             a = SyncDoc.Clone(a);
             b = SyncDoc.Clone(b);
+            // Undone on the server: a wipe, delete or reset with one of these times counts as never done.
+            DateTime Utc(DateTime t) => t.Kind == DateTimeKind.Local ? t.ToUniversalTime() : DateTime.SpecifyKind(t, DateTimeKind.Utc);
+            var undone = (a.Undone ?? new List<DateTime>()).Concat(b.Undone ?? new List<DateTime>())
+                .Select(Utc).Distinct().OrderBy(t => t).ToList();
+            DateTime Live(DateTime t) => t != default && undone.Any(u => Math.Abs((u - Utc(t)).TotalMilliseconds) < 1) ? default : t;
+            foreach (var p in a.Profiles.Concat(b.Profiles))
+            {
+                p.StatsResetAt = Live(p.StatsResetAt);
+                p.TimesResetAt = Live(p.TimesResetAt);
+            }
+            foreach (var doc in new[] { a, b })
+                doc.DeletedProfiles = (doc.DeletedProfiles ?? new Dictionary<string, DateTime>())
+                    .Where(kv => Live(kv.Value) != default).ToDictionary(kv => kv.Key, kv => kv.Value);
             // "Start fresh": the newest wipe wins and everything from before it is dropped, on both sides.
-            var season = a.SeasonStart > b.SeasonStart ? a.SeasonStart : b.SeasonStart;
-            var profilesWiped = a.ProfilesWipedAt > b.ProfilesWipedAt ? a.ProfilesWipedAt : b.ProfilesWipedAt;
+            var season = Live(a.SeasonStart) > Live(b.SeasonStart) ? Live(a.SeasonStart) : Live(b.SeasonStart);
+            var profilesWiped = Live(a.ProfilesWipedAt) > Live(b.ProfilesWipedAt) ? Live(a.ProfilesWipedAt) : Live(b.ProfilesWipedAt);
             var result = new SyncDoc
             {
                 Profiles = MergeProfiles(a.Profiles.Where(p => p.Modified >= profilesWiped).ToList(),
@@ -278,6 +298,7 @@ namespace CouchParty
                 MachineNames = MergeMachineNames(a.MachineNames, b.MachineNames),
                 JoinedProfiles = MergeJoined(a.JoinedProfiles, b.JoinedProfiles),
                 DeletedProfiles = MergeDeleted(a.DeletedProfiles, b.DeletedProfiles),
+                Undone = undone,
             };
             result.Profiles.RemoveAll(p => result.DeletedProfiles.ContainsKey(p.Id));
             DropResetAndDeletedTimes(result); // before joining: each profile's own reset applies to its own times

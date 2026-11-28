@@ -196,7 +196,8 @@ A backup is made when you start the game, if something changed. The newest 30 ar
 
 - **Extra copy:** set `Extra backup folder` in the config (e.g. a OneDrive folder) to keep a second copy.
 - **Unreadable files** are set aside as `*.unreadable-<date>.json` instead of being overwritten, and the game warns you.
-- **Start fresh** (F8 → Backups → Start fresh…) wipes stats and leaderboards, or everything including profiles, on every synced PC. A permanent backup is made first, and you confirm by typing `WIPE`. Old versions on the server (`data/history/`) stay until you delete them there.
+- **Start fresh** (F8 → Backups → Start fresh…) wipes stats and leaderboards, or everything including profiles, on every synced PC. A permanent backup is made first, and you confirm by typing `WIPE`.
+- **Undoing a Start fresh, Delete or Reset** that reached every synced PC is done on the sync server, by whoever runs it. The server keeps the version from before each one: see [server/RESTORE.md](server/RESTORE.md).
 
 </details>
 

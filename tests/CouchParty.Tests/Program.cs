@@ -265,5 +265,202 @@ var km = Merge(ka, kb).Leaderboard.Levels["K"];
 Check("runs: 10 per player kept, the slow player's best too", km.Runs.Count(r => r.ProfileId == "p1") == 10 && km.Best.ContainsKey("p2"));
 Check("runs: finish count is the higher one, whichever PC merges", km.Best["p1"].Finishes == 55 && Merge(kb, ka).Leaderboard.Levels["K"].Best["p1"].Finishes == 55);
 
+// ---- Undone on the server (server.py undo writes "Undone"): the merge ignores those wipes, deletes and resets
+var ua = new SyncDoc();                                     // the server's copy from before, plus the undo
+var gus = new Profile { Id = "gus", Name = "Gus", Modified = t0, Created = t0 };
+gus.StatsByMachine["A"] = new PlayerStats { Races = 12, Updated = t0.AddHours(1) };
+ua.Profiles.Add(gus);
+var ul = new LevelRecords { LevelName = "test-map", LastPlayed = t0.AddHours(1).ToLocalTime() };
+ul.Runs.Add(new RunRecord { Id = "g1", ProfileId = "gus", Name = "Gus", Time = 25f, Machine = "A", Date = t0.AddHours(1) });
+ul.RacesByMachine["A"] = 12;
+ul.RebuildBest();
+ua.Leaderboard.Levels["U"] = ul;
+DateTime wipe = t0.AddHours(5);
+var uw = new SyncDoc { SeasonStart = wipe };                // a PC that pressed Start fresh (stats and times)
+var gusW = new Profile { Id = "gus", Name = "Gus", Modified = t0, Created = t0, StatsResetAt = wipe };
+uw.Profiles.Add(gusW);
+var uwl = new LevelRecords { LevelName = "test-map", LastPlayed = wipe.AddHours(1).ToLocalTime(), Season = wipe };
+uwl.Runs.Add(new RunRecord { Id = "g2", ProfileId = "gus", Name = "Gus", Time = 24f, Machine = "B", Date = wipe.AddHours(1) });
+uwl.RebuildBest();
+uw.Leaderboard.Levels["U"] = uwl;
+Check("undo: without it, the wipe wins", !Merge(ua, uw).Leaderboard.Levels["U"].Runs.Any(r => r.Id == "g1"));
+ua.Undone.Add(wipe);
+foreach (var (what, um) in new[] { ("restored first", Merge(ua, uw)), ("wiped PC first", Merge(uw, ua)) })
+{
+    Check($"undo Start fresh ({what}): old runs back, the one since kept", um.Leaderboard.Levels["U"].Runs.Select(r => r.Id).OrderBy(x => x).SequenceEqual(new[] { "g1", "g2" }));
+    Check($"undo Start fresh ({what}): stats from before back (12)", PlayerStats.Sum(um.Profiles.Single().StatsByMachine.Values).Races == 12);
+    Check($"undo Start fresh ({what}): the season is the old one, the undo travels", um.SeasonStart == default && um.Undone.Count == 1);
+}
+var ud = SyncDoc.Clone(ua); ud.Undone.Clear();              // a PC that deleted Gus
+DateTime del = t0.AddHours(6);
+var udel = new SyncDoc(); udel.DeletedProfiles["gus"] = del;
+var restoredDel = SyncDoc.Clone(ud); restoredDel.Undone.Add(del);
+Check("undo: without it, the delete wins", !Merge(udel, ud).Profiles.Any());
+var umd = Merge(udel, restoredDel);
+Check("undo delete: the player and their times are back", umd.Profiles.Any(p => p.Id == "gus") && umd.Leaderboard.Levels["U"].Runs.Any(r => r.Id == "g1") && !umd.DeletedProfiles.Any());
+DateTime reset = t0.AddHours(7);                            // a PC that reset Gus
+var ur = SyncDoc.Clone(ud);
+var gusR = ur.Profiles.Single(); gusR.StatsByMachine.Clear(); gusR.StatsResetAt = reset; gusR.TimesResetAt = reset;
+ur.Leaderboard.Levels["U"].Runs.Clear(); ur.Leaderboard.Levels["U"].RebuildBest();
+var restoredReset = SyncDoc.Clone(ud); restoredReset.Undone.Add(reset);
+var umr = Merge(ur, restoredReset);
+Check("undo reset: stats and times back", PlayerStats.Sum(umr.Profiles.Single().StatsByMachine.Values).Races == 12 &&
+      umr.Leaderboard.Levels["U"].Runs.Any(r => r.Id == "g1") && umr.Profiles.Single().TimesResetAt == default);
+
+// ---- The same, end to end: the real server (server/server.py) keeps the version before a wipe or delete,
+//      `undo` restores it, and PCs syncing afterwards get everything back. Needs python3; skipped without it.
+EndToEndUndo();
+
+void EndToEndUndo()
+{
+    string repo = AppContext.BaseDirectory;
+    while (repo != null && !System.IO.File.Exists(System.IO.Path.Combine(repo, "server", "server.py"))) repo = System.IO.Path.GetDirectoryName(repo);
+    string serverPy = repo == null ? null : System.IO.Path.Combine(repo, "server", "server.py");
+    string dataDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "couchparty-test-" + Guid.NewGuid().ToString("N"));
+    string Py(params string[] args)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo("python3") { RedirectStandardOutput = true, RedirectStandardError = true };
+        psi.ArgumentList.Add(serverPy);
+        foreach (var x in args) psi.ArgumentList.Add(x);
+        psi.Environment["DATA_DIR"] = dataDir;
+        using var pr = System.Diagnostics.Process.Start(psi);
+        string o = pr.StandardOutput.ReadToEnd() + pr.StandardError.ReadToEnd();
+        pr.WaitForExit();
+        return o;
+    }
+    try { if (serverPy == null) throw new Exception(); Py("listkeys"); }   // throws when python3 isn't there
+    catch { Console.WriteLine("SKIP  end-to-end undo (needs python3 and server/server.py)"); return; }
+
+    var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start();
+    int port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port; l.Stop();
+    string KeyOf(string name) => Py("addkey", name).Trim().Split('\n').Last().Trim();
+    string homeKey = KeyOf("home"), friendKey = KeyOf("friends-pc");
+    var spsi = new System.Diagnostics.ProcessStartInfo("python3") { RedirectStandardOutput = true, RedirectStandardError = true };
+    spsi.ArgumentList.Add(serverPy); spsi.ArgumentList.Add("serve");
+    spsi.Environment["DATA_DIR"] = dataDir; spsi.Environment["PORT"] = port.ToString(); spsi.Environment["HOST"] = "127.0.0.1";
+    var server = System.Diagnostics.Process.Start(spsi);
+    var serverLog = new System.Text.StringBuilder();
+    server.OutputDataReceived += (_, e) => { lock (serverLog) serverLog.AppendLine(e.Data); };
+    server.BeginOutputReadLine(); server.BeginErrorReadLine();
+    var http = new System.Net.Http.HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+    try
+    {
+        for (int i = 0; i < 50; i++)
+        {
+            try { if (http.GetAsync("/api/health").Result.IsSuccessStatusCode) break; } catch { }
+            System.Threading.Thread.Sleep(100);
+        }
+        SyncDoc SyncPc(SyncDoc local, string key)   // what Sync.Run does: download, merge, upload
+        {
+            var get = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, "/api/data");
+            get.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
+            var res = http.SendAsync(get).Result;
+            string etag = res.Headers.ETag?.Tag ?? "\"0\"";
+            var merged = res.IsSuccessStatusCode ? Merge(local, SyncDoc.FromJson(res.Content.ReadAsStringAsync().Result)) : SyncDoc.Clone(local);
+            merged.WrittenBy = "1.2.0";
+            var put = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Put, "/api/data")
+                { Content = new System.Net.Http.StringContent(merged.ToJson(), System.Text.Encoding.UTF8, "application/json") };
+            put.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
+            put.Headers.TryAddWithoutValidation("If-Match", etag);
+            if (!http.SendAsync(put).Result.IsSuccessStatusCode) throw new Exception("upload refused");
+            return merged;
+        }
+        int RacesOf(SyncDoc d, string steamName) =>
+            d.Profiles.Where(p => p.Name == steamName).Sum(p => PlayerStats.Sum(p.StatsByMachine.Values).Races);
+
+        // Before: me (Steam) and a friend, a map with a run each.
+        DateTime t1 = DateTime.UtcNow.AddDays(-3);
+        var before = new SyncDoc();
+        var me = new Profile { Id = "me", Name = "Me", SteamId = 7, Modified = t1, Created = t1 };
+        me.StatsByMachine["home"] = new PlayerStats { Races = 20, Updated = t1 };
+        var fr = new Profile { Id = "fr", Name = "Friend", SteamId = 8, Modified = t1, Created = t1 };
+        fr.StatsByMachine["friends-pc"] = new PlayerStats { Races = 5, Updated = t1 };
+        before.Profiles.AddRange(new[] { me, fr });
+        var lv = new LevelRecords { LevelName = "map", LastPlayed = t1.ToLocalTime() };
+        lv.Runs.Add(new RunRecord { Id = "e1", ProfileId = "me", Name = "Me", Time = 30f, Machine = "home", Date = t1 });
+        lv.Runs.Add(new RunRecord { Id = "e2", ProfileId = "fr", Name = "Friend", Time = 31f, Machine = "friends-pc", Date = t1 });
+        lv.RacesByMachine["home"] = 20;
+        lv.RebuildBest();
+        before.Leaderboard.Levels["L"] = lv;
+        var home = SyncPc(before, homeKey);
+        var friend = SyncPc(SyncDoc.Clone(home), friendKey);
+
+        // 1) The friend presses Start fresh with profiles; my PC syncs it, I add myself again and race once.
+        DateTime T = DateTime.UtcNow.AddDays(-2);
+        friend.SeasonStart = T; friend.ProfilesWipedAt = T;
+        foreach (var p in friend.Profiles) { p.StatsByMachine.Clear(); p.StatsResetAt = T; }
+        friend.Profiles.Clear(); friend.Leaderboard = new LeaderboardData();
+        friend = SyncPc(friend, friendKey);
+        home = SyncPc(home, homeKey);
+        Check("e2e: the wipe reached my PC", !home.Profiles.Any());
+        var me2 = new Profile { Id = "me2", Name = "Me", SteamId = 7, Modified = T.AddHours(1), Created = T.AddHours(1) };
+        me2.StatsByMachine["home"] = new PlayerStats { Races = 2, Updated = T.AddHours(1), Season = T };
+        home.Profiles.Add(me2);
+        var lv2 = new LevelRecords { LevelName = "map", LastPlayed = T.AddHours(1).ToLocalTime(), Season = T };
+        lv2.Runs.Add(new RunRecord { Id = "e3", ProfileId = "me2", Name = "Me", Time = 29f, Machine = "home", Date = T.AddHours(1) });
+        lv2.RacesByMachine["home"] = 2;
+        lv2.RebuildBest();
+        home.Leaderboard.Levels["L"] = lv2;
+        home = SyncPc(home, homeKey);
+
+        string kept = Py("kept");
+        Check("e2e: the server kept the version before the wipe, and says who did it", kept.Contains("before revision 2") && kept.Contains("Start fresh (profiles too)") && kept.Contains("by friends-pc"));
+        string undo1 = Py("undo", "2");
+        Check("e2e: undo Start fresh ran", undo1.Contains("Restored the data from before revision 2"));
+        home = SyncPc(home, homeKey);
+        friend = SyncPc(friend, friendKey);
+        home = SyncPc(home, homeKey);
+        foreach (var (who, d) in new[] { ("my PC", home), ("friend's PC", friend) })
+        {
+            Check($"e2e after undo ({who}): both players back, my two profiles joined into one", d.Profiles.Count == 2 && d.Profiles.Count(p => p.SteamId == 7) == 1);
+            Check($"e2e after undo ({who}): runs from before and since (e1, e2, e3)", d.Leaderboard.Levels["L"].Runs.Select(r => r.Id).OrderBy(x => x).SequenceEqual(new[] { "e1", "e2", "e3" }));
+            Check($"e2e after undo ({who}): my races add up (20 + 2), the friend's are back (5)", RacesOf(d, "Me") == 22 && RacesOf(d, "Friend") == 5);
+        }
+        string serverText; lock (serverLog) serverText = serverLog.ToString();
+        Check("e2e: the server's log names the wipe and the PC", serverText.Contains("KEPT revision 2") && serverText.Contains("by friends-pc"));
+
+        // 2) The friend presses Start fresh again (stats and times only); I race once more, then undo it.
+        DateTime T2 = DateTime.UtcNow.AddDays(-1);
+        friend.SeasonStart = T2;
+        foreach (var p in friend.Profiles) { p.StatsByMachine.Clear(); p.StatsResetAt = T2; }
+        friend.Leaderboard = new LeaderboardData();
+        friend = SyncPc(friend, friendKey);
+        home = SyncPc(home, homeKey);
+        var meNow = home.Profiles.Single(p => p.SteamId == 7);
+        meNow.StatsByMachine["home"] = new PlayerStats { Races = 1, Updated = T2.AddHours(1), Season = T2 };
+        home = SyncPc(home, homeKey);
+        var second = Py("kept").Split('\n').Last(x => x.StartsWith("before revision"));
+        int rev2 = int.Parse(second.Split(' ')[2]);
+        Check("e2e: the first undo can't run twice", Py("undo", "2").Contains("undone already"));
+        Check("e2e: undo the second Start fresh", Py("undo", rev2.ToString()).Contains($"from before revision {rev2}"));
+        home = SyncPc(home, homeKey);
+        friend = SyncPc(friend, friendKey);
+        Check("e2e after second undo: runs back (e1, e2, e3)", friend.Leaderboard.Levels["L"].Runs.Select(r => r.Id).OrderBy(x => x).SequenceEqual(new[] { "e1", "e2", "e3" }));
+        Check("e2e after second undo: my races add up (22 + 1), counted under their own keys", RacesOf(friend, "Me") == 23 && RacesOf(home, "Me") == 23);
+
+        // 3) The friend deletes me; undo brings me back with my times.
+        string myId = friend.Profiles.Single(p => p.SteamId == 7).Id;
+        friend.Profiles.RemoveAll(p => p.Id == myId);
+        friend.DeletedProfiles[myId] = DateTime.UtcNow;
+        foreach (var level in friend.Leaderboard.Levels.Values) { level.Runs.RemoveAll(r => r.ProfileId == myId); level.RebuildBest(); }
+        friend = SyncPc(friend, friendKey);
+        home = SyncPc(home, homeKey);
+        Check("e2e: the delete reached my PC", !home.Profiles.Any(p => p.SteamId == 7));
+        var third = Py("kept").Split('\n').Last(x => x.StartsWith("before revision"));
+        Check("e2e: the server kept the version before the delete", third.Contains("delete Me") && third.Contains("by friends-pc"));
+        Py("undo", third.Split(' ')[2]);
+        home = SyncPc(home, homeKey);
+        friend = SyncPc(friend, friendKey);
+        Check("e2e after undoing the delete: I'm back with my races and times", RacesOf(friend, "Me") == 23 &&
+              friend.Leaderboard.Levels["L"].Runs.Count(r => r.ProfileId == myId) == 2 && RacesOf(home, "Me") == 23);
+    }
+    catch (Exception e) { Check("e2e: ran without errors (" + e.Message + ")", false); }
+    finally
+    {
+        try { server.Kill(); } catch { }
+        try { System.IO.Directory.Delete(dataDir, true); } catch { }
+    }
+}
+
 Console.WriteLine(failures == 0 ? "\nALL PASSED" : $"\n{failures} FAILED");
 return failures;
