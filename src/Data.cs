@@ -27,14 +27,13 @@ namespace CouchParty
         [JsonIgnore]
         public bool HasOutfit => SoapboxId >= 0 || HatId >= 0 || ColorId >= 0;
 
-        /// <summary>When name / Steam link / archived state last changed (UTC). Newest wins when syncing.</summary>
+        /// <summary>When name / Steam link last changed (UTC). Newest wins when syncing.</summary>
         public DateTime Modified { get; set; }
 
         /// <summary>When the profile was first made (UTC). The earliest one wins when syncing.</summary>
         public DateTime Created { get; set; }
         /// <summary>Machine id of the PC that made it (null = not known, made before this was saved).</summary>
         public string CreatedOn { get; set; }
-        public bool IsArchived { get; set; }
 
         /// <summary>Stats per machine (each PC only adds to its own entry); the totals are their sum.</summary>
         public Dictionary<string, PlayerStats> StatsByMachine { get; set; } = new Dictionary<string, PlayerStats>();
@@ -194,8 +193,13 @@ namespace CouchParty
         /// <summary>Profile id assigned to Player 1..4 (null/empty = no profile).</summary>
         public string[] SlotProfileIds { get; set; } = new string[4];
 
-        /// <summary>Deleted profiles, kept so re-adding the same player restores their records and stats.</summary>
-        public List<Profile> Archived { get; set; } = new List<Profile>();
+        /// <summary>
+        /// Archived profiles from before 1.2.0, which dropped archiving: read so they come back to the list
+        /// when the file is loaded, never written.
+        /// </summary>
+        [JsonProperty("Archived", NullValueHandling = NullValueHandling.Ignore)]
+        public List<Profile> LegacyArchived { get => null; set => LoadedLegacyArchived = value; }
+        [JsonIgnore] public List<Profile> LoadedLegacyArchived;
 
         /// <summary>Last "Start fresh" (UTC): stats and leaderboard data from before it are dropped, on every synced PC.</summary>
         public DateTime SeasonStart { get; set; }
@@ -441,14 +445,19 @@ namespace CouchParty
             Leaderboard = TryLoad<LeaderboardData>(LeaderboardFile) ?? new LeaderboardData();
 
             if (Profiles.Profiles == null) Profiles.Profiles = new List<Profile>();
-            if (Profiles.Archived == null) Profiles.Archived = new List<Profile>();
             if (Profiles.MachineNames == null) Profiles.MachineNames = new Dictionary<string, MachineName>();
             if (Profiles.JoinedProfiles == null) Profiles.JoinedProfiles = new Dictionary<string, string>();
             if (Profiles.DeletedProfiles == null) Profiles.DeletedProfiles = new Dictionary<string, DateTime>();
             bool upgraded = false;
-            foreach (var p in Profiles.Profiles) p.IsArchived = false;
-            foreach (var p in Profiles.Archived) p.IsArchived = true;
-            foreach (var p in Profiles.Profiles.Concat(Profiles.Archived))
+            // Archiving is gone (1.2.0): archived profiles are ordinary ones again.
+            if (Profiles.LoadedLegacyArchived != null)
+            {
+                foreach (var p in Profiles.LoadedLegacyArchived)
+                    if (p != null && !Profiles.Profiles.Any(x => x.Id == p.Id)) Profiles.Profiles.Add(p);
+                upgraded |= Profiles.LoadedLegacyArchived.Count > 0;
+                Profiles.LoadedLegacyArchived = null;
+            }
+            foreach (var p in Profiles.Profiles)
             {
                 if (p.StatsByMachine == null) p.StatsByMachine = new Dictionary<string, PlayerStats>();
                 // Stats from before sync belong to this machine.
@@ -610,7 +619,7 @@ namespace CouchParty
             Backups.Create(profilesToo ? "before wiping everything" : "before start fresh", keep: true, force: true);
             var now = DateTime.UtcNow;
             Profiles.SeasonStart = now;
-            foreach (var p in Profiles.Profiles.Concat(Profiles.Archived))
+            foreach (var p in Profiles.Profiles)
             {
                 p.StatsByMachine.Clear();
                 p.StatsResetAt = now;
@@ -619,7 +628,6 @@ namespace CouchParty
             {
                 Profiles.ProfilesWipedAt = now;
                 Profiles.Profiles.Clear();
-                Profiles.Archived.Clear();
                 for (int i = 0; i < 4; i++) Profiles.SlotProfileIds[i] = null;
             }
             Leaderboard = new LeaderboardData();
@@ -632,10 +640,10 @@ namespace CouchParty
 
         // ---------------- Sync document ----------------
 
-        /// <summary>A copy of everything that syncs (profiles incl. archived, stats, leaderboards).</summary>
+        /// <summary>A copy of everything that syncs (profiles, stats, leaderboards).</summary>
         public static SyncDoc ToSyncDoc() => SyncDoc.Clone(new SyncDoc
         {
-            Profiles = Profiles.Profiles.Concat(Profiles.Archived).ToList(),
+            Profiles = Profiles.Profiles.ToList(),
             Leaderboard = Leaderboard,
             SeasonStart = Profiles.SeasonStart,
             ProfilesWipedAt = Profiles.ProfilesWipedAt,
@@ -649,7 +657,7 @@ namespace CouchParty
         {
             var joined = doc.JoinedProfiles ?? new Dictionary<string, string>();
             string Resolve(string id) => Sync.FinalId(joined, id);
-            var local = Profiles.Profiles.Concat(Profiles.Archived).ToDictionary(p => p.Id);
+            var local = Profiles.Profiles.ToDictionary(p => p.Id);
             foreach (var p in doc.Profiles)
             {
                 // A profile joined into this one keeps lending its outfit (this PC may only have known that one).
@@ -667,8 +675,7 @@ namespace CouchParty
                     p.OutfitVersion = 2;
                 }
             }
-            Profiles.Profiles = doc.Profiles.Where(p => !p.IsArchived).ToList();
-            Profiles.Archived = doc.Profiles.Where(p => p.IsArchived).ToList();
+            Profiles.Profiles = doc.Profiles.ToList();
             Profiles.SeasonStart = doc.SeasonStart;
             Profiles.ProfilesWipedAt = doc.ProfilesWipedAt;
             Profiles.MachineNames = doc.MachineNames ?? new Dictionary<string, MachineName>();
@@ -717,16 +724,6 @@ namespace CouchParty
             SaveProfiles();
         }
 
-        /// <summary>Brings an archived profile back, with its stats and times.</summary>
-        public static void RestoreProfile(Profile profile)
-        {
-            profile.IsArchived = false;
-            profile.Modified = DateTime.UtcNow;
-            Profiles.Archived.RemoveAll(p => p.Id == profile.Id);
-            if (!Profiles.Profiles.Any(p => p.Id == profile.Id)) Profiles.Profiles.Add(profile);
-            SaveProfiles();
-        }
-
         /// <summary>
         /// Reset one player: all their stats and all their leaderboard times go, on every synced PC (the profile
         /// itself stays). Times recorded before the reset don't come back from PCs that were offline.
@@ -748,7 +745,6 @@ namespace CouchParty
         public static void DeleteProfileForGood(Profile profile)
         {
             Profiles.Profiles.RemoveAll(p => p.Id == profile.Id);
-            Profiles.Archived.RemoveAll(p => p.Id == profile.Id);
             Profiles.DeletedProfiles[profile.Id] = DateTime.UtcNow;
             for (int i = 0; i < 4; i++)
                 if (Profiles.SlotProfileIds[i] == profile.Id) Profiles.SlotProfileIds[i] = null;
@@ -768,80 +764,16 @@ namespace CouchParty
             foreach (var level in Leaderboard.Levels.Values) level.RemovePlayer(profileId);
         }
 
-        /// <summary>Removes a profile from the list but keeps it (with its stats) in the archive.</summary>
-        public static void ArchiveProfile(Profile profile)
-        {
-            profile.IsArchived = true;
-            profile.Modified = DateTime.UtcNow;
-            Profiles.Profiles.Remove(profile);
-            Profiles.Archived.RemoveAll(p => p.Id == profile.Id);
-            Profiles.Archived.Add(profile);
-            for (int i = 0; i < 4; i++)
-                if (Profiles.SlotProfileIds[i] == profile.Id) Profiles.SlotProfileIds[i] = null;
-            SaveProfiles();
-        }
-
         /// <summary>
-        /// Adds a player. If they were deleted before (same Steam friend, or same name for non-Steam
-        /// profiles) their old profile comes back with its records and stats. Leaderboard times from
-        /// profiles deleted before archiving existed are re-linked by name.
-        /// Returns the profile and a short note about what was restored (or null).
+        /// Adds a player: always a new profile, with no stats or times. A player deleted before starts from
+        /// nothing (archiving, which brought old profiles back, went in 1.2.0).
         /// </summary>
-        public static (Profile profile, string restored) AddOrRestoreProfile(string name, ulong steamId)
+        public static Profile AddProfile(string name, ulong steamId)
         {
-            var archived = Profiles.Archived.FirstOrDefault(p => steamId != 0
-                ? p.SteamId == steamId
-                : p.SteamId == 0 && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
-
-            Profile profile;
-            string note = null;
-            if (archived != null)
-            {
-                Profiles.Archived.Remove(archived);
-                archived.IsArchived = false;
-                archived.Modified = DateTime.UtcNow;
-                archived.Name = name;
-                if (steamId != 0) archived.SteamId = steamId;
-                profile = archived;
-                note = "records and stats";
-            }
-            else profile = new Profile { Name = name, SteamId = steamId, OutfitVersion = 2, Modified = DateTime.UtcNow, Created = DateTime.UtcNow, CreatedOn = MachineId };
+            var profile = new Profile { Name = name, SteamId = steamId, OutfitVersion = 2, Modified = DateTime.UtcNow, Created = DateTime.UtcNow, CreatedOn = MachineId };
             Profiles.Profiles.Add(profile);
-
-            int relinked = RelinkOrphanedTimes(profile);
-            if (relinked > 0) note = note == null ? $"{relinked} old times" : note + $" (+{relinked} old times)";
-
             SaveProfiles();
-            if (relinked > 0) SaveLeaderboard();
-            return (profile, note);
-        }
-
-        /// <summary>Leaderboard entries whose profile no longer exists anywhere, with the same name: give them to this profile.</summary>
-        private static int RelinkOrphanedTimes(Profile profile)
-        {
-            var known = new HashSet<string>(Profiles.Profiles.Concat(Profiles.Archived).Select(p => p.Id));
-            bool Orphan(string id, string entryName) =>
-                id != profile.Id && !known.Contains(id) && string.Equals(entryName, profile.Name, StringComparison.OrdinalIgnoreCase);
-
-            int count = 0;
-            foreach (var level in Leaderboard.Levels.Values)
-            {
-                foreach (var old in level.Best.Values.Where(b => Orphan(b.ProfileId, b.Name)).ToList())
-                {
-                    level.Best.Remove(old.ProfileId);
-                    if (!level.Best.TryGetValue(profile.Id, out var mine) || old.Time < mine.Time)
-                    {
-                        old.ProfileId = profile.Id;
-                        if (mine != null) old.Finishes += mine.Finishes;
-                        level.Best[profile.Id] = old;
-                    }
-                    else mine.Finishes += old.Finishes;
-                    count++;
-                }
-                foreach (var run in level.Runs.Where(r => Orphan(r.ProfileId, r.Name)))
-                    run.ProfileId = profile.Id;
-            }
-            return count;
+            return profile;
         }
 
         /// <summary>Name to show for a leaderboard entry: the profile's current name if it still exists.</summary>

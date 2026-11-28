@@ -54,7 +54,7 @@ namespace CouchParty
     /// merges it with the local one, and uploads the result. Merging never loses a run or a stat:
     ///  - runs: all runs from both sides (by id), minus runs/maps someone removed on purpose
     ///  - stats: kept per machine; each machine's newest entry wins; totals are the sum
-    ///  - profile name / Steam link / deleted: the newest change wins
+    ///  - profile name / Steam link: the newest change wins
     ///  - the same Steam friend added as two profiles (on two PCs before they synced): joined into the older one
     ///  - a player reset or deleted on one PC: their stats and times go everywhere, and don't come back
     /// </summary>
@@ -390,10 +390,9 @@ namespace CouchParty
 
         private static void JoinInto(Profile old, Profile keep)
         {
-            // Name, Steam link and deleted state: the newest change wins, as for any profile.
+            // Name: the newest change wins, as for any profile.
             var newer = old.Modified > keep.Modified ? old : keep;
             keep.Name = newer.Name;
-            keep.IsArchived = newer.IsArchived;
             if (old.Modified > keep.Modified) keep.Modified = old.Modified;
             if (old.Created != default && (keep.Created == default || old.Created < keep.Created))
             {
@@ -425,7 +424,7 @@ namespace CouchParty
                 bById.TryGetValue(id, out var pb);
                 if (pa == null || pb == null) { result.Add(pa ?? pb); continue; }
 
-                // Name, Steam link and deleted state: newest change wins.
+                // Name and Steam link: newest change wins.
                 var newer = pb.Modified > pa.Modified ? pb : pa;
                 var merged = newer;
                 merged.StatsResetAt = pa.StatsResetAt > pb.StatsResetAt ? pa.StatsResetAt : pb.StatsResetAt;

@@ -75,7 +75,7 @@ namespace CouchParty
         private bool _stylesReady;
         private GUIStyle _title, _header, _label, _small, _row, _gold, _green, _dim, _panel, _button, _tabOn, _tabOff, _field;
         // Profiles tab: colour-coded buttons (the same colour on the button and its confirmation), chips, stats link.
-        private GUIStyle _btnArchive, _btnReset, _btnDelete, _btnRestore, _rowHover, _chip, _statsLink, _statsLinkHover;
+        private GUIStyle _btnReset, _btnDelete, _rowHover, _chip, _statsLink, _statsLinkHover;
         private GUIStyle _picker, _pickItem, _pickItemOn, _pickRaces;
         private Texture2D _panelTex;
 
@@ -420,27 +420,17 @@ namespace CouchParty
 
             var profiles = Store.Profiles.Profiles.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
             if (profiles.Count == 0) GUILayout.Label("No profiles yet.", _dim);
-            foreach (var p in profiles) DrawProfileRow(p, archived: false);
-
-            var archived = Store.Profiles.Archived.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
-            if (archived.Count > 0)
-            {
-                GUILayout.Space(10);
-                GUILayout.Label("Archived", _header);
-                GUILayout.Label("Hidden from Players, Stats and the Hall of Fame. Their stats and leaderboard times are kept; Restore brings them back.", _small);
-                GUILayout.Space(4);
-                foreach (var p in archived) DrawProfileRow(p, archived: true);
-            }
+            foreach (var p in profiles) DrawProfileRow(p);
         }
 
         private string _confirmResetId;
         /// <summary>Each profile row's area from the last repaint, for the hover look and clicking through to the stats.</summary>
         private readonly Dictionary<string, Rect> _profileRowRects = new Dictionary<string, Rect>();
 
-        private void DrawProfileRow(Profile p, bool archived)
+        private void DrawProfileRow(Profile p)
         {
             bool busy = _renamingId == p.Id || _confirmDeleteId == p.Id || _confirmResetId == p.Id;
-            bool hover = !archived && !busy && _profileRowRects.TryGetValue(p.Id, out var last) && last.Contains(Event.current.mousePosition);
+            bool hover = !busy && _profileRowRects.TryGetValue(p.Id, out var last) && last.Contains(Event.current.mousePosition);
 
             GUILayout.BeginVertical(hover ? _rowHover : _row);
             GUILayout.BeginHorizontal();
@@ -449,7 +439,7 @@ namespace CouchParty
             {
                 GUILayout.Label(p.Name, _header);
                 if (p.SteamId != 0) GUILayout.Label("Steam", _chip, GUILayout.ExpandWidth(false));
-                if (!archived) GUILayout.Label("Stats \u203a", hover ? _statsLinkHover : _statsLink);
+                GUILayout.Label("Stats \u203a", hover ? _statsLinkHover : _statsLink);
                 GUILayout.FlexibleSpace();
                 if (_confirmResetId == p.Id)
                 {
@@ -469,11 +459,6 @@ namespace CouchParty
                     }
                     if (GUILayout.Button("No", _button, GUILayout.Width(60))) _confirmDeleteId = null;
                 }
-                else if (archived)
-                {
-                    if (GUILayout.Button("Restore", _btnRestore, GUILayout.Width(120))) { Store.RestoreProfile(p); Redraw(); }
-                    if (GUILayout.Button("Delete", _btnDelete, GUILayout.Width(100))) { _confirmDeleteId = p.Id; _confirmResetId = null; }
-                }
                 else
                 {
                     if (GUILayout.Button("Rename", _button, GUILayout.Width(110)))
@@ -482,19 +467,17 @@ namespace CouchParty
                         _renameText = p.Name;
                         _focusRename = true;
                     }
-                    if (GUILayout.Button("Archive", _btnArchive, GUILayout.Width(110))) { Store.ArchiveProfile(p); Game.ApplyNames(); Redraw(); }
                     if (GUILayout.Button("Reset", _btnReset, GUILayout.Width(90))) { _confirmResetId = p.Id; _confirmDeleteId = null; }
                     if (GUILayout.Button("Delete", _btnDelete, GUILayout.Width(100))) { _confirmDeleteId = p.Id; _confirmResetId = null; }
                 }
             }
             GUILayout.EndHorizontal();
 
-            // Chips: races, when (and on which PC) it was added, when it was archived.
+            // Chips: races, and when (and on which PC) it was added.
             GUILayout.BeginHorizontal();
             GUILayout.Label(Count(p.Stats?.Races ?? 0, "race"), _chip, GUILayout.ExpandWidth(false));
             string added = AddedText(p);
             if (added != null) GUILayout.Label(added, _chip, GUILayout.ExpandWidth(false));
-            if (archived && p.Modified != default) GUILayout.Label($"Archived {DateText(p.Modified)}", _chip, GUILayout.ExpandWidth(false));
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
@@ -503,7 +486,7 @@ namespace CouchParty
             var rect = GUILayoutUtility.GetLastRect();
             var e = Event.current;
             if (e.type == EventType.Repaint) _profileRowRects[p.Id] = rect;
-            if (!archived && !busy && e.type == EventType.MouseDown && e.button == 0 && rect.Contains(e.mousePosition))
+            if (!busy && e.type == EventType.MouseDown && e.button == 0 && rect.Contains(e.mousePosition))
             {
                 _statsProfileId = p.Id;
                 _statsTonight = false;
@@ -527,7 +510,7 @@ namespace CouchParty
             string pc = Store.MachineNameOf(p.CreatedOn);
             if (pc != null) return $"Added on {pc}  \u00b7  {when}";
             bool severalPcs = Sync.Configured || Store.Profiles.MachineNames.Count > 0 ||
-                              Store.Profiles.Profiles.Concat(Store.Profiles.Archived).Any(x => x.CreatedOn != null && x.CreatedOn != Store.MachineId);
+                              Store.Profiles.Profiles.Any(x => x.CreatedOn != null && x.CreatedOn != Store.MachineId);
             if (!severalPcs || p.CreatedOn == null) return $"Added {when}";
             return $"Added on {(p.CreatedOn == Store.MachineId ? "this PC" : "another PC")}  \u00b7  {when}";
         }
@@ -560,8 +543,7 @@ namespace CouchParty
 
         private void AddProfile(string name, ulong steamId)
         {
-            var (profile, restored) = Store.AddOrRestoreProfile(name, steamId);
-            if (restored != null) FlashProfiles($"Welcome back, {profile.Name}! Restored their {restored}.");
+            Store.AddProfile(name, steamId);
         }
 
         // ---------------- Sync page ----------------
@@ -1789,10 +1771,8 @@ namespace CouchParty
         private static readonly Color TimeYellow = new Color(1f, 0.9f, 0.2f, 1f);
         private static readonly Color ButtonMuted = new Color(0.69f, 0.33f, 0.33f, 1f);
         private static readonly Color ButtonOrange = new Color(1f, 0.55f, 0f, 1f);
-        private static readonly Color ButtonArchive = new Color(0.29f, 0.41f, 0.59f, 1f);
         private static readonly Color ButtonReset = new Color(0.8f, 0.5f, 0.08f, 1f);
         private static readonly Color ButtonDelete = new Color(0.77f, 0.11f, 0.14f, 1f);
-        private static readonly Color ButtonRestore = new Color(0.18f, 0.53f, 0.33f, 1f);
 
         private Texture2D _texBody, _texTitleBand, _texRowA, _texRowB, _texHeader, _texAccent, _texBarBack, _texBlack, _texShadow;
         private GUIStyle _groupHeader, _statValue, _barLabel, _ovBand, _ovSmall, _ovSmallGold, _ovCell, _ovCellGold, _ovColHead, _ovMoment,
@@ -1901,10 +1881,8 @@ namespace CouchParty
                 st.active.background = Tex(Color.Lerp(c, Color.black, 0.2f));
                 return st;
             }
-            _btnArchive = Colored(ButtonArchive);
             _btnReset = Colored(ButtonReset);
             _btnDelete = Colored(ButtonDelete);
-            _btnRestore = Colored(ButtonRestore);
             // Stats tab: the player's name as a dropdown, and its list.
             _picker = new GUIStyle(_button) { fontSize = 30, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(12, 16, 2, 2) };
             _picker.normal.background = _picker.focused.background = Tex(new Color(0f, 0f, 0f, 0.25f));

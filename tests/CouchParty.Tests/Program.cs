@@ -87,10 +87,13 @@ c.Profiles.Single(p => p.Id == "p1").StatsResetAt = t0.AddHours(10);
 var m4 = Merge(m, c);
 Check("stats reset wins over older stats", m4.Profiles.Single(p => p.Id == "p1").StatsByMachine.Count == 0);
 
-// Deleted profile (archived) newer than other side's copy
-var d = SyncDoc.Clone(m);
-var dp = d.Profiles.Single(p => p.Id == "p3"); dp.IsArchived = true; dp.Modified = t0.AddHours(20);
-Check("archiving travels", Merge(m, d).Profiles.Single(p => p.Id == "p3").IsArchived);
+// Archiving is gone (1.2.0): a profile archived by an older version is an ordinary one
+var archivedJson = "{\"Profiles\":[{\"Id\":\"a\",\"Name\":\"kept\"}],\"Archived\":[{\"Id\":\"b\",\"Name\":\"was archived\",\"IsArchived\":true}]}";
+var oldProfiles = JsonConvert.DeserializeObject<ProfileData>(archivedJson);
+Check("old profile file: archived list is read", oldProfiles.LoadedLegacyArchived?.Single().Id == "b");
+Check("archived list not written back out", !JsonConvert.SerializeObject(oldProfiles).Contains("\"Archived\""));
+var syncedArchived = JsonConvert.DeserializeObject<Profile>("{\"Id\":\"c\",\"Name\":\"x\",\"IsArchived\":true}");
+Check("old sync data: IsArchived is ignored", !JsonConvert.SerializeObject(syncedArchived).Contains("IsArchived"));
 
 // ---- Old save format: legacy Stats / RacesPlayed fields are picked up when reading
 var oldProfile = JsonConvert.DeserializeObject<Profile>("{\"Id\":\"x\",\"Name\":\"old\",\"Stats\":{\"Races\":12,\"Wins\":5}}");

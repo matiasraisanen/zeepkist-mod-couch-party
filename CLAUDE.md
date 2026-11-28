@@ -41,7 +41,7 @@ from NuGet.
 dotnet run --project tests/CouchParty.Tests -c Release
 ```
 
-The tests (52 checks) cover sync merging (including joining duplicate Steam profiles and PC names), old save files, Start fresh and the version guard. They must
+The tests (54 checks) cover sync merging (including joining duplicate Steam profiles and PC names), old save files, Start fresh and the version guard. They must
 print `ALL PASSED`.
 
 ```bash
@@ -184,7 +184,11 @@ timestamp and the race time).
     joined into the earliest-created one; `JoinedProfiles` remembers old id -> kept id, and the old
     profile's stats move under keys `machine/oldId` so joining again never double counts.
   - Per-player Reset (`TimesResetAt`, `StatsResetAt`) and Delete (`DeletedProfiles`) win: older stats and
-    runs from offline PCs are dropped when merging. Archive is just `IsArchived` (last write wins).
+    runs from offline PCs are dropped when merging. There is no archiving (removed in 1.2.0, the
+    user: "not sure if it is of any use"; re-adding a player brought their old profile back): an
+    old file's `Archived` list is read into the profile list (`LegacyArchived`), an old sync
+    document's `IsArchived` is ignored, and adding a player always makes a new profile (no
+    re-linking of old times by name either).
   - PC names: each PC learns its key's name from the server and shares it in `MachineNames`; profiles
     store `Created` (earliest wins) and `CreatedOn` (machine id).
   - Seasons come from Start fresh.

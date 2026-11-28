@@ -58,9 +58,8 @@ Requires **ZeepSDK** (Modkist installs it together with BepInEx).
 
 - **Players:** who is Player 1–4.
 - **Profiles:** add, rename (**Rename**, type, **Enter**; Esc cancels) and manage profiles. Click a profile to see its stats.
-  - **Archive** hides a profile from Players, Stats and the Hall of Fame, but keeps its stats and times. **Restore** brings it back, and so does adding the same player again.
   - **Reset** wipes the player's stats and leaderboard times on every synced PC. The profile stays.
-  - **Delete** removes the profile, its stats and its times for good, on every synced PC.
+  - **Delete** removes the profile, its stats and its times for good, on every synced PC. Adding the same player again makes a new profile that starts from nothing.
 - **Leaderboard:** every map, as best per player or all runs. **x** removes a time.
 - **Stats:** one player's stats on one screen. Click the name (▼) to pick someone else. The headline is how many map records they hold. **Tonight** (or F9) shows only this evening, with "Fastest on" maps instead of records.
 - **Hall of Fame:** the top 3 in each category, like Crash king, Speed demon, Demolition derby, Wheel snatcher, Moon landing, Acrobat, Spin doctor, Moonwalker and Cat lover.
@@ -179,7 +178,7 @@ It syncs when the game starts, a few seconds after each race or profile change, 
 
 - Runs from every PC are combined. Times you removed and maps you cleared stay removed.
 - Stats are counted per PC and added together.
-- Renames and archiving: the newest change wins.
+- Renames: the newest change wins.
 - Reset and Delete win over older data: a PC that was offline can't bring it back.
 - The same Steam friend added on two PCs is joined into one profile. Profiles made by typing a name are never joined.
 - Each PC is named after its key, so a profile can say "Added on living-room".
