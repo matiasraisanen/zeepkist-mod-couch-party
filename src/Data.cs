@@ -229,6 +229,10 @@ namespace CouchParty
         /// Outfits.OutfitKey: tied to the parts, not the garage's list position. This PC only.</summary>
         public Dictionary<string, string> OutfitNames { get; set; } = new Dictionary<string, string>();
 
+        /// <summary>Favourite maps (the star on the map selection screen): level UID -> map name. This PC only,
+        /// never synced; Start fresh keeps them. See Favourites.</summary>
+        public Dictionary<string, string> FavouriteMaps { get; set; } = new Dictionary<string, string>();
+
         /// <summary>
         /// Archived profiles from before 1.2.0, which dropped archiving: read so they come back to the list
         /// when the file is loaded, never written.

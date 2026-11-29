@@ -22,6 +22,10 @@ namespace CouchParty
 
         internal static ConfigEntry<KeyCode> ToggleWindowKey;
         internal static ConfigEntry<KeyCode> SwitchViewKey;
+        internal static ConfigEntry<KeyCode> FavouriteKey;
+        internal static ConfigEntry<KeyCode> FavouritePadButton;
+        internal static ConfigEntry<KeyCode> PlayFavouritesKey;
+        internal static ConfigEntry<KeyCode> PlayFavouritesPadButton;
         internal static ConfigEntry<bool> ShowNamesOnPlayerSelect;
         internal static ConfigEntry<float> PreRacePopupSeconds;
         internal static ConfigEntry<int> PreRaceTopCount;
@@ -48,6 +52,12 @@ namespace CouchParty
 
             ToggleWindowKey = Config.Bind("Keys", "Toggle window", KeyCode.F8, "Opens the Couch Party window (profiles and leaderboard).");
             SwitchViewKey = Config.Bind("Keys", "Switch view", KeyCode.F9, "Stats tab: all time / tonight. Results screen: best per player / all runs.");
+            FavouriteKey = Config.Bind("Keys", "Favourite map", KeyCode.F, "Map selection: add the highlighted map to the favourites, or remove it.");
+            FavouritePadButton = Config.Bind("Keys", "Favourite map (controller)", KeyCode.JoystickButton3,
+                "Map selection: the same with a controller button (JoystickButton3 is Y on an Xbox controller). None = off.");
+            PlayFavouritesKey = Config.Bind("Keys", "Play favourites", KeyCode.P, "Map selection: play the favourite maps in a random order.");
+            PlayFavouritesPadButton = Config.Bind("Keys", "Play favourites (controller)", KeyCode.JoystickButton2,
+                "Map selection: the same with a controller button (JoystickButton2 is X on an Xbox controller). None = off.");
             ShowNamesOnPlayerSelect = Config.Bind("General", "Names on player select", true, "Show profile names instead of 'Player N' on the player-select screen.");
             PreRacePopupSeconds = Config.Bind("Leaderboard", "Popup seconds", 5f, "How long the top-times and new-record popups stay on screen.");
             PreRaceTopCount = Config.Bind("Leaderboard", "Pre-race popup entries", 3,
@@ -97,7 +107,9 @@ namespace CouchParty
                     typeof(Patch_RaceResultsUI_OnOpen),
                     typeof(Patch_GameMaster_OpenResultScreen),
                     typeof(Patch_GameMaster_GetResults2),
-                    typeof(Patch_RaceResultsUI_OnClose));
+                    typeof(Patch_RaceResultsUI_OnClose),
+                    typeof(Patch_SelectNextLevelMenu_Redraw), typeof(Patch_InterfaceWithLevelSelector_Update),
+                    typeof(Patch_GameMaster_DoNextLevelThing));
             });
 
             Step("subscribe to race events", () =>

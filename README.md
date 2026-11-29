@@ -31,6 +31,7 @@ Mockups at 1080p with four players. Click an image for the full size.
 - **🏆 Leaderboards per map:** every race is saved. The results screen shows **NEW PB**, the gap to the record, and a banner when the record falls. **NEW MAP RECORD!** pops up the moment someone crosses the line.
 - **📊 Stats and Hall of Fame:** lifetime stats per player (records, crashes, car-to-car hits, knockouts, jumps, flips, spins and more), and gold, silver and bronze in every category.
 - **🌙 Tonight:** the evening's standings, awards and every map played tonight.
+- **⭐ Favourite maps:** star the maps you like on the map selection screen, then play them all in a random order.
 - **🔄 Sync and backups:** automatic backups, and optional sync between PCs through your own small server.
 
 ## Install
@@ -47,6 +48,8 @@ Requires **ZeepSDK** (Modkist installs it together with BepInEx).
 |---|---|
 | **F8** | Open/close the Couch Party window |
 | **F9** | Stats tab: switch between **all time** and **tonight**. Results screen: switch between **best per player** and **all runs** |
+| **F** or controller **Y** | Map selection: add the highlighted map to your favourites, or remove it |
+| **P** or controller **X** | Map selection: play your favourite maps in a random order |
 
 1. **Profiles tab:** add your friends. Type a name and press Enter, or pick a Steam friend.
 2. **Player-select screen:** let everyone join as usual.
@@ -72,6 +75,23 @@ Requires **ZeepSDK** (Modkist installs it together with BepInEx).
 - **Hall of Fame:** the top 3 in each category, like Crash king, Speed demon, Demolition derby, Wheel snatcher, Moon landing, Acrobat, Spin doctor, Moonwalker and Cat lover.
 - **Tonight:** the evening's standings, **Tonight's awards** and every map played tonight with who's fastest on it. **Start a new evening** resets it.
 - **Backups** and **Sync:** see below.
+
+</details>
+
+<details>
+<summary><b>Favourite maps</b></summary>
+
+- **Add a favourite:** on the map selection screen, highlight a map and press **Y** on a controller (or **F** on the keyboard). Favourite maps get a gold star in the list. Do the same again to remove it.
+- Under the game's "Press A to select!" a smaller line shows the keys, e.g. "Y: add to favourites   X: play your 3 favourites". It shows keyboard keys after you use the keyboard.
+- **Play favourites:** press **X** on a controller (or **P** on the keyboard). Your favourite maps start in a random order.
+  - After a race, **Continue** takes you straight to the next favourite. The results screen shows which one is next, e.g. "Favourites: map 3 of 8" and "Continue: Level A-12".
+  - **Retry** plays the same map again, as usual. Grind it as long as you like, then press Continue.
+  - After the last favourite, Continue goes back to the map selection as usual.
+  - It also stops when you quit to the map selection or the main menu. Press Play favourites again for a new random order.
+- Favourites are saved **on this PC only**. They don't sync, because each PC can have different workshop maps. **Start fresh** doesn't remove them, and backups include them.
+- A favourite workshop map that isn't on this PC is skipped, and isn't counted in "play your 3 favourites".
+- Not in online games.
+- The keys can be changed in the config (`Favourite map`, `Favourite map (controller)`, `Play favourites`, `Play favourites (controller)`). Set one to `None` to turn it off.
 
 </details>
 

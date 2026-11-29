@@ -95,6 +95,13 @@ Check("archived list not written back out", !JsonConvert.SerializeObject(oldProf
 var syncedArchived = JsonConvert.DeserializeObject<Profile>("{\"Id\":\"c\",\"Name\":\"x\",\"IsArchived\":true}");
 Check("old sync data: IsArchived is ignored", !JsonConvert.SerializeObject(syncedArchived).Contains("IsArchived"));
 
+// ---- Favourite maps: saved in profiles.json, this PC only
+Check("old profile file: no favourite maps, an empty list", oldProfiles.FavouriteMaps != null && oldProfiles.FavouriteMaps.Count == 0);
+oldProfiles.FavouriteMaps["uid-a01"] = "Level A-01";
+var favBack = JsonConvert.DeserializeObject<ProfileData>(JsonConvert.SerializeObject(oldProfiles));
+Check("favourite maps are saved and read back", favBack.FavouriteMaps.TryGetValue("uid-a01", out var favName) && favName == "Level A-01");
+Check("favourite maps never go to the sync server", typeof(SyncDoc).GetProperty("FavouriteMaps") == null);
+
 // ---- Old save format: legacy Stats / RacesPlayed fields are picked up when reading
 var oldProfile = JsonConvert.DeserializeObject<Profile>("{\"Id\":\"x\",\"Name\":\"old\",\"Stats\":{\"Races\":12,\"Wins\":5}}");
 Check("old profile file: stats read into LoadedLegacyStats", oldProfile.LoadedLegacyStats != null && oldProfile.LoadedLegacyStats.Races == 12);

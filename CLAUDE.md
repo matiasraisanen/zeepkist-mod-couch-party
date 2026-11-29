@@ -41,7 +41,7 @@ from NuGet.
 dotnet run --project tests/CouchParty.Tests -c Release
 ```
 
-The tests (81 checks, plus python3 server/test_server.py) cover sync merging (including joining duplicate Steam profiles and PC names), old save files, Start fresh and the version guard. They must
+The tests (84 checks, plus python3 server/test_server.py) cover sync merging (including joining duplicate Steam profiles and PC names), old save files, Start fresh and the version guard. They must
 print `ALL PASSED`.
 
 ```bash
@@ -53,7 +53,10 @@ Lists every field and method the DLL references directly in the game's `Zeepkist
 **stripped and publicized**, so code compiles against private members that then throw
 `FieldAccessException` at runtime. Private members must go through `Access.Get/Set` (reflection).
 Currently: `PlayerManager.get_Instance`, `ProgressionManager.get_Instance` and `GetFavoriteCosmetics`, `CosmeticsV16`'s
-constructor, `IDsToCosmetics` and its part fields, `CosmeticItemBase.isErrorCosmetic` (all public in the real DLL).
+constructor, `IDsToCosmetics` and its part fields, `CosmeticItemBase.isErrorCosmetic`; for favourite maps `LevelManager.get_Instance` and
+`TryGetLevel`, `LevelScriptableObject.Copy` and fields, `SelectNextLevelMenu`'s list fields, `card_pressToSelect` and `HoverButton`,
+`AnimateWhitePanel.AnimateTheCircle`, `UIManager.CloseAll`, `GameMaster.setupScript` / `currentLevelMode`,
+`SetupGame.GlobalLevel`, `PlayerManager.steamAchiever` (all public in the real DLL).
 
 **Packaging a release:** `dist/CouchParty-<version>.zip` contains `CouchParty.dll` and `README.md`.
 
@@ -71,11 +74,12 @@ should run the same version.
 | `src/Stats.cs` | `StatsTracker`: live per-player tracking every frame (crashes, wheels, hits, knockouts, cats, air time, stunts, finishes), race moments, committing stats after a race. All timing constants are at the top |
 | `src/Data.cs` | Saved data: `Profile`, `PlayerStats` (per PC, summed over PCs), leaderboards, `Store` |
 | `src/Game.cs` | Reading the game: players, names, results, `RaceSummary`, time formatting |
-| `src/CouchUI.cs` | All IMGUI: F8 window tabs (Players, Profiles, Leaderboard, Stats, Hall of Fame, Tonight, Backups, Sync), pre-race popup, new record popup, results screen panels (layout "B") |
+| `src/CouchUI.cs` | All IMGUI: F8 window tabs (Players, Profiles, Leaderboard, Stats, Hall of Fame, Tonight, Backups, Sync), pre-race popup, new record popup, results screen panels (layout "B"), the favourites line next to Continue |
 | `src/LiveRecords.cs` | "NEW MAP RECORD!" the moment someone crosses the line |
 | `src/Session.cs` | Tonight: maps and runs this evening, "fastest on" counts, and every stat per player for the Stats tab's Tonight view (filled in `StatsTracker` next to the lifetime stats); resets after 6 h without racing; this PC only |
 | `src/Sync.cs` | Sync with the server: download, merge, upload with If-Match, version guard |
 | `src/Backups.cs` | Backups by count (30), never by age; a permanent one before each mod update |
+| `src/Favourites.cs` | Favourite maps: the star on the map selection list, the key hint added to the game's "Press A to select!", Play favourites in random order, Continue going to the next favourite; saved in `ProfileData.FavouriteMaps` (this PC only). How the game's map list and Continue work is in its header comment |
 | `src/Outfits.cs` | Remembering and applying outfits per profile; garage outfits (Who's playing > Outfit...: a garage favourite copied into the profile, its extra parts added to the split-screen car; names given on this PC in `ProfileData.OutfitNames`, keyed by the whole outfit) |
 | `src/SteamNames.cs` | Steam friends list for adding profiles |
 | `src/Access.cs` | Reflection helpers for private game members |
@@ -141,6 +145,11 @@ timestamp and the race time).
   (`adventureCosmetics`). The garage's favourites are `ProgressionManager.Instance.GetFavoriteCosmetics()`
   (`CosmeticIDs`, complete ids, the same ids the profile stores); there is no editing a favourite in the game, only
   adding and removing. `CosmeticsV16.IDsToCosmetics` turns ids into items; missing ones are `isErrorCosmetic`.
+- **Map selection and Continue:** the map list is `SelectNextLevelMenu` (scene `SelectLevelScene`), 10 rows a page.
+  `InterfaceWithLevelSelector.Update` writes "Press A to select!" (`card_pressToSelect`) every frame and reads only
+  up/down/left/right/accept/cancel, so X and Y on a controller are free there.
+  Continue on the results screen is `GameMaster.DoNextLevelThing(caller, retry: false)` (Retry and the pause menu's
+  Reset pass `retry: true`), which loads `SelectLevelScene`. Details in `src/Favourites.cs`.
 - **Telling crash types apart** (`DamageCharacterScript.KillCharacter`):
   - **Eject:** caller `ReadyToReset.cs`, forced, reason `Gameplay_Crashed`.
   - **Hard crash:** caller `DamageCharacterScript.cs`, not forced: the driver (who sticks out of the

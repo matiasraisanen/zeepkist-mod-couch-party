@@ -75,6 +75,11 @@ namespace CouchParty
         // Blocks the game's input while the mouse is over our window or we're typing (via ZeepSDK).
         private IDisposable _inputBlock;
         private bool _blockInput;
+        private bool _typing;           // one of our text boxes has focus (last repaint)
+
+        // Favourite maps: the game's results screen while it is open; the map selection scene's name.
+        private RaceResultsUI _resultsScreen;
+        private const string MapSelectScene = "SelectLevelScene";
         private const string SearchControl = "cp_search";
 
         // Styles
@@ -83,6 +88,7 @@ namespace CouchParty
         // Profiles tab: colour-coded buttons (the same colour on the button and its confirmation), chips, stats link.
         private GUIStyle _btnReset, _btnDelete, _rowHover, _chip, _statsLink, _statsLinkHover;
         private GUIStyle _picker, _pickItem, _pickItemOn, _pickRaces;
+        private GUIStyle _ovFav1, _ovFav2;
         private Texture2D _panelTex;
 
         // "Loaded" hint shown in the corner for a while after start-up.
@@ -114,6 +120,8 @@ namespace CouchParty
         private static void OnSceneChanged(Scene from, Scene to)
         {
             _sceneName = to.name;
+            Favourites.OnSceneChanged(to.name);
+            if (Instance != null) Instance._resultsScreen = null;
             if (_sceneName != "GameScene") Plugin.RoundStartTime = -1f;
             Plugin.Debug($"Scene: '{_sceneName}'");
         }
@@ -149,6 +157,9 @@ namespace CouchParty
 
         public void HideResults() => _results = null;
 
+        /// <summary>The game's results screen opened (or closed: null), for the favourites line next to Continue.</summary>
+        public void SetResultsScreen(RaceResultsUI ui) => _resultsScreen = ui;
+
         public void ShowPreRace()
         {
             RefreshPopupData();
@@ -183,6 +194,9 @@ namespace CouchParty
 
             if (InGameScene) StatsTracker.Tick();
             Sync.Tick(this);
+
+            // Map selection: favourite the highlighted map, play favourites (not while typing in our window).
+            if (_sceneName == MapSelectScene && !_typing) Favourites.MenuKeys();
 
             // F9 switches views: on the Stats tab all time / tonight, on the results screen best per player / all runs.
             if (Input.GetKeyDown(Plugin.SwitchViewKey.Value))
@@ -221,6 +235,11 @@ namespace CouchParty
                 try { DrawSidePanel(vw, vh); }
                 catch (Exception e) { Plugin.Debug("Side panel failed: " + e.Message); }
             }
+            if (_resultsScreen != null && inGame && Favourites.Playing)
+            {
+                try { DrawFavouritesLine(vw, vh, scale); }
+                catch (Exception e) { Plugin.Debug("Favourites line failed: " + e.Message); }
+            }
             if (Time.unscaledTime < _recordUntil) DrawRecord(vw);
             else if (_results == null && PopupVisible) DrawPreRace(vw);
 
@@ -242,6 +261,7 @@ namespace CouchParty
                 bool typing = focused == NewNameControl || focused == RenameControl || focused == SearchControl ||
                               focused == SyncUrlControl || focused == SyncKeyControl || focused == WipeControl ||
                               focused == OutfitNameControl;
+                _typing = typing;
                 _blockInput = _open && (_windowRect.Contains(mouse) || typing);
             }
         }
@@ -1796,6 +1816,45 @@ namespace CouchParty
                 ShadowLabel(new Rect(row.x + row.width * 0.70f, row.y, row.width * 0.29f, h), tag, tagStyle);
         }
 
+        // ---------------- Favourite maps ----------------
+
+        /// <summary>Where a piece of the game's own UI is on screen, in our reference units (1080 high).</summary>
+        private static bool ScreenRect(Component c, float scale, out Rect rect)
+        {
+            rect = default;
+            if (c == null || !(c.transform is RectTransform rt)) return false;
+            var canvas = rt.GetComponentInParent<Canvas>()?.rootCanvas;
+            var cam = canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+            var corners = new Vector3[4];
+            rt.GetWorldCorners(corners);
+            Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, corners[0]), b = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);
+            // Screen points go bottom-up, IMGUI top-down.
+            rect = Rect.MinMaxRect(Mathf.Min(a.x, b.x) / scale, (Screen.height - Mathf.Max(a.y, b.y)) / scale,
+                Mathf.Max(a.x, b.x) / scale, (Screen.height - Mathf.Min(a.y, b.y)) / scale);
+            return rect.width > 1 && rect.height > 1;
+        }
+
+        /// <summary>Results screen while playing favourites: which map this is and where Continue goes, next to Continue.</summary>
+        private void DrawFavouritesLine(float vw, float vh, float scale)
+        {
+            if (!Favourites.Progress(out int number, out int total, out string next)) return;
+            TryLoadGameFont();
+            string line1 = $"Favourites: map {number} of {total}" + (next == null ? " (the last)" : "");
+            string line2 = next != null ? $"Continue: {next}" : "Continue: back to map selection";
+
+            const float lineH = 32f, starSize = 26f;
+            Rect area;
+            var button = Access.Get<Component>(_resultsScreen, "ContinueButton");
+            if (ScreenRect(button, scale, out var b) && vw * ChampRight - b.xMax - 40f >= 300f)
+                area = new Rect(b.xMax + 28f, b.center.y - lineH, vw * ChampRight - b.xMax - 40f, 2 * lineH);
+            else
+                area = new Rect(vw * 0.5f, vh * GameColumnTop - 2 * lineH - 24f, vw * (ChampRight - 0.5f) - 24f, 2 * lineH); // in the header
+
+            GUI.DrawTexture(new Rect(area.x, area.y + (lineH - starSize) / 2, starSize, starSize), Favourites.Star);
+            ShadowLabel(new Rect(area.x + starSize + 8, area.y, area.width - starSize - 8, lineH), line1, _ovFav1);
+            ShadowLabel(new Rect(area.x, area.y + lineH, area.width, lineH), line2, _ovFav2);
+        }
+
         /// <summary>A solid black frame just outside a rectangle (makes the F8 window stand out from the game).</summary>
         private void DrawOutline(Rect r, float t)
         {
@@ -1939,7 +1998,7 @@ namespace CouchParty
             if (_gameFont != null)
                 foreach (var s in new[] { _ovTitle, _ovSection, _ovRank, _ovName, _ovTime, _ovTimeSmall, _ovTimeDim, _ovTagGold, _ovTagGreen, _ovTagDim, _ovHeaderLeft, _ovHeaderRight, _ovHeaderRecord, _ovCenter, _ovBand,
                          _ovSmall, _ovSmallGold, _ovCell, _ovCellGold, _ovColHead, _ovMoment,
-                         _ovRankS, _ovNameS, _ovTimeS, _ovTitleMid, _ovSectionS })
+                         _ovRankS, _ovNameS, _ovTimeS, _ovTitleMid, _ovSectionS, _ovFav1, _ovFav2 })
                     s.font = _gameFont;
         }
 
@@ -2089,6 +2148,11 @@ namespace CouchParty
             _ovTitleMid = new GUIStyle(ov) { fontSize = 30, alignment = TextAnchor.MiddleCenter };
             _ovSectionS = new GUIStyle(ov) { fontSize = 26, alignment = TextAnchor.MiddleCenter };
             _ovMoment.normal.textColor = new Color(1f, 0.95f, 0.8f);
+
+            // Favourite maps: buttons with room for a star on the left; the results screen's line next to Continue.
+            _ovFav1 = new GUIStyle(ov) { fontSize = 24 };
+            _ovFav1.normal.textColor = TimeYellow;
+            _ovFav2 = new GUIStyle(ov) { fontSize = 22 };
 
             _stylesReady = true;
         }

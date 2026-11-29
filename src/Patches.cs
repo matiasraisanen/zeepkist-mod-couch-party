@@ -158,8 +158,11 @@ namespace CouchParty
     [HarmonyPatch(typeof(RaceResultsUI), nameof(RaceResultsUI.OnOpen))]
     internal static class Patch_RaceResultsUI_OnOpen
     {
-        private static void Postfix(object __instance) =>
+        private static void Postfix(RaceResultsUI __instance)
+        {
+            CouchUI.Instance?.SetResultsScreen(__instance);
             Recorder.TryRecord(Access.Get<GameMaster>(__instance, "GameMaster"), "RaceResultsUI.OnOpen");
+        }
     }
 
     [HarmonyPatch(typeof(GameMaster), nameof(GameMaster.OpenResultScreen))]
@@ -178,6 +181,65 @@ namespace CouchParty
     [HarmonyPatch(typeof(RaceResultsUI), nameof(RaceResultsUI.OnClose))]
     internal static class Patch_RaceResultsUI_OnClose
     {
-        private static void Postfix() => CouchUI.Instance?.HideResults();
+        private static void Postfix()
+        {
+            CouchUI.Instance?.HideResults();
+            CouchUI.Instance?.SetResultsScreen(null);
+        }
+    }
+
+    /// <summary>The map list was drawn: stars on the favourite maps (private in the game, so patched by name).</summary>
+    [HarmonyPatch(typeof(SelectNextLevelMenu), "RedrawLevelSelectMenu")]
+    internal static class Patch_SelectNextLevelMenu_Redraw
+    {
+        private static void Postfix(SelectNextLevelMenu __instance)
+        {
+            try { Favourites.MarkRows(__instance); }
+            catch (Exception e) { Plugin.Debug("Favourite stars failed: " + e.Message); }
+        }
+    }
+
+    /// <summary>The game writes "Press A to select!" under the map card every frame (private Update, patched by name);
+    /// we add a smaller line with the favourite keys after it.</summary>
+    [HarmonyPatch(typeof(InterfaceWithLevelSelector), "Update")]
+    internal static class Patch_InterfaceWithLevelSelector_Update
+    {
+        private static bool _failed;
+
+        private static void Postfix()
+        {
+            if (_failed) return;
+            try
+            {
+                var menu = Favourites.Menu;
+                var text = menu?.card_pressToSelect;
+                if (text == null) return;
+                string hint = Favourites.Hint(menu);
+                if (hint != null) text.text = text.text + "\n<size=65%>" + hint + "</size>";
+            }
+            catch (Exception e)
+            {
+                _failed = true; // every frame: say it once
+                Plugin.Log.LogWarning("Favourite maps: adding the key hint failed: " + e.Message);
+            }
+        }
+    }
+
+    /// <summary>Continue on the results screen while playing favourites: the next favourite instead of the map list.
+    /// Retry (retry = true) is left to the game.</summary>
+    [HarmonyPatch(typeof(GameMaster), nameof(GameMaster.DoNextLevelThing))]
+    internal static class Patch_GameMaster_DoNextLevelThing
+    {
+        private static bool Prefix(GameMaster __instance, bool retry)
+        {
+            if (retry) return true;
+            try { return !Favourites.Continue(__instance); }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError($"Favourite maps: Continue failed, back to the map list: {e}");
+                Favourites.Stop();
+                return true;
+            }
+        }
     }
 }
