@@ -55,6 +55,14 @@ namespace CouchParty
         }
     }
 
+    /// <summary>Split screen builds each car from the player-select screen's soapbox, hat and colour only:
+    /// add the parts of the player's garage outfit (Outfits.AddGarageParts).</summary>
+    [HarmonyPatch(typeof(PlayerManager), nameof(PlayerManager.CreateCosmeticsFromSplitscreenPlayers))]
+    internal static class Patch_PlayerManager_SplitscreenCosmetics
+    {
+        private static void Postfix(int __0, CosmeticsV16 __result) => Outfits.AddGarageParts(__0, __result);
+    }
+
     /// <summary>The game (re)builds its name list: put our names back on top.</summary>
     [HarmonyPatch(typeof(PlayerManager), nameof(PlayerManager.UpdatePlayerNames))]
     internal static class Patch_PlayerManager_UpdatePlayerNames

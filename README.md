@@ -50,13 +50,20 @@ Requires **ZeepSDK** (Modkist installs it together with BepInEx).
 
 1. **Profiles tab:** add your friends. Type a name and press Enter, or pick a Steam friend.
 2. **Player-select screen:** let everyone join as usual.
-3. **Players tab:** choose a profile for Player 1, 2, 3 and 4. The game now shows their names. Your picks are remembered.
+3. **Who's playing tab:** choose a profile for Player 1, 2, 3 and 4. The game now shows their names. Your picks are remembered.
+   **Outfit...** can give a player a soapbox from the game's garage (see below).
 4. Race. Outfits are saved when the race starts and picked again next time.
 
 <details>
 <summary><b>The tabs in the F8 window</b></summary>
 
-- **Players:** who is Player 1–4.
+- **Who's playing:** who is Player 1–4 in this game, and what each one wears.
+  - **Outfit...** lists the outfits saved as favourites in the game's garage. **Load** copies one to that player. In split screen the game normally gives everyone (Player 1 too) only the soapbox, hat and colour from the player-select screen. A garage outfit also brings its wheels, paraglider, glasses, horn and arm and leg colours.
+  - **Rename** gives a garage outfit a short name (**Enter** saves, **Esc** cancels). The name stays with that outfit on this PC, even if the garage's list changes. The player's row shows it, and says what was changed on the player-select screen since, e.g. "Rocket (hat changed)".
+  - It's the player's own copy. Changing the outfit in the garage later doesn't change theirs: **Load** it again to update.
+  - Changing the soapbox, hat or colour on the player-select screen changes only that part. A new colour also colours the arms and legs, as the game does.
+  - **Plain outfit (lobby only)** goes back to just the player-select soapbox, hat and colour.
+  - The garage belongs to the Steam account running the game, so each PC has its own favourites. Garage outfits stay on the PC where they were loaded.
 - **Profiles:** add, rename (**Rename**, type, **Enter**; Esc cancels) and manage profiles. Click a profile to see its stats.
   - **Reset** wipes the player's stats and leaderboard times on every synced PC. The profile stays.
   - **Delete** removes the profile, its stats and its times for good, on every synced PC. Adding the same player again makes a new profile that starts from nothing.
@@ -171,7 +178,7 @@ Share profiles, stats and leaderboards between PCs, for example at a friend's pl
 
 **The key works like a password.** Anyone who has it can read and change all your synced data. Don't share it or post it anywhere. Give each PC its own key, so you can remove one PC's key without changing the others ([Managing keys](server/README.md#managing-keys)).
 
-It syncs when the game starts, a few seconds after each race or profile change, and with **Sync now**. **Forget on this PC** stops syncing. **Keep every PC on the same mod version:** a PC with an older version only downloads, and says "update the mod on this PC".
+It syncs when the game starts, a few seconds after each race or profile change, and with **Sync now**. **Sync: On / Off** pauses syncing on this PC and keeps the settings. **Forget on this PC** stops syncing. **Keep every PC on the same mod version:** a PC with an older version only downloads, and says "update the mod on this PC".
 
 <details>
 <summary><b>How data is merged</b></summary>
@@ -196,7 +203,7 @@ A backup is made when you start the game, if something changed. The newest 30 ar
 
 - **Extra copy:** set `Extra backup folder` in the config (e.g. a OneDrive folder) to keep a second copy.
 - **Unreadable files** are set aside as `*.unreadable-<date>.json` instead of being overwritten, and the game warns you.
-- **Start fresh** (F8 → Backups → Start fresh…) wipes stats and leaderboards, or everything including profiles, on every synced PC. A permanent backup is made first, and you confirm by typing `WIPE`.
+- **Start fresh** (F8 → Backups → Start fresh…) wipes stats and leaderboards, or everything including profiles (pick one of the two buttons), on every synced PC. A permanent backup is made first, and you confirm by typing `WIPE`.
 - **Undoing a Start fresh, Delete or Reset** that reached every synced PC is done on the sync server, by whoever runs it. The server keeps the version from before each one: see [server/RESTORE.md](server/RESTORE.md).
 
 </details>

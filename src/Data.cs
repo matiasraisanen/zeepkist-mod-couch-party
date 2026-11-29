@@ -24,6 +24,12 @@ namespace CouchParty
         /// <summary>2 = ids are complete ids. Older saves used per-family ids, which aren't unique.</summary>
         public int OutfitVersion { get; set; }
 
+        /// <summary>The rest of an outfit loaded from the game's garage favourites (Who's playing > Outfit...),
+        /// null = only the player-select soapbox, hat and colour. The profile's own copy: the soapbox, hat
+        /// and body colour are the three ids above (the lobby edits those), this holds the parts the lobby
+        /// has no choice for. Like the rest of the outfit it stays on this PC when syncing.</summary>
+        public GarageParts Garage { get; set; }
+
         [JsonIgnore]
         public bool HasOutfit => SoapboxId >= 0 || HatId >= 0 || ColorId >= 0;
 
@@ -85,7 +91,33 @@ namespace CouchParty
         {
             SoapboxId = HatId = ColorId = -1;
             SoapboxName = HatName = ColorName = null;
+            Garage = null;
         }
+    }
+
+    /// <summary>Garage outfit parts the player-select screen can't choose, as complete cosmetic ids, plus
+    /// names for display.</summary>
+    public class GarageParts
+    {
+        public int FrontWheels { get; set; } = -1;
+        public int RearWheels { get; set; } = -1;
+        public int Paraglider { get; set; } = -1;
+        public int Glasses { get; set; } = -1;
+        public int Horn { get; set; } = -1;
+        // Arm and leg colours. Changing the colour on the player-select screen sets them all to it, as the game does.
+        public int LeftArm { get; set; } = -1;
+        public int RightArm { get; set; } = -1;
+        public int LeftLeg { get; set; } = -1;
+        public int RightLeg { get; set; } = -1;
+        public string WheelsName { get; set; }
+        public string GlassesName { get; set; }
+        /// <summary>The whole outfit as loaded (Outfits.OutfitKey): its name, and what was changed since on the player-select screen.</summary>
+        public string LoadedKey { get; set; }
+        public int LoadedSoapbox { get; set; } = -1;
+        public int LoadedHat { get; set; } = -1;
+        public int LoadedColor { get; set; } = -1;
+        /// <summary>When it was loaded (UTC).</summary>
+        public DateTime Loaded { get; set; }
     }
 
     /// <summary>Lifetime local-multiplayer stats for one profile.</summary>
@@ -192,6 +224,10 @@ namespace CouchParty
 
         /// <summary>Profile id assigned to Player 1..4 (null/empty = no profile).</summary>
         public string[] SlotProfileIds { get; set; } = new string[4];
+
+        /// <summary>Names given to garage outfits (Who's playing > Outfit... > Rename), keyed by
+        /// Outfits.OutfitKey: tied to the parts, not the garage's list position. This PC only.</summary>
+        public Dictionary<string, string> OutfitNames { get; set; } = new Dictionary<string, string>();
 
         /// <summary>
         /// Archived profiles from before 1.2.0, which dropped archiving: read so they come back to the list
@@ -672,6 +708,7 @@ namespace CouchParty
                 {
                     p.SoapboxId = mine.SoapboxId; p.HatId = mine.HatId; p.ColorId = mine.ColorId;
                     p.SoapboxName = mine.SoapboxName; p.HatName = mine.HatName; p.ColorName = mine.ColorName;
+                    p.Garage = mine.Garage;
                     p.OutfitVersion = mine.OutfitVersion;
                 }
                 else

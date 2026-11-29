@@ -52,7 +52,8 @@ Lists every field and method the DLL references directly in the game's `Zeepkist
 `pip install dnfile`). Only public members may appear: the game libs we compile against are
 **stripped and publicized**, so code compiles against private members that then throw
 `FieldAccessException` at runtime. Private members must go through `Access.Get/Set` (reflection).
-Currently the only line is `method PlayerManager.get_Instance`.
+Currently: `PlayerManager.get_Instance`, `ProgressionManager.get_Instance` and `GetFavoriteCosmetics`, `CosmeticsV16`'s
+constructor, `IDsToCosmetics` and its part fields, `CosmeticItemBase.isErrorCosmetic` (all public in the real DLL).
 
 **Packaging a release:** `dist/CouchParty-<version>.zip` contains `CouchParty.dll` and `README.md`.
 
@@ -66,7 +67,7 @@ should run the same version.
 | File | What it does |
 |---|---|
 | `src/Plugin.cs` | Entry point, config entries, Harmony patching (each patch class on its own, so one failure doesn't stop the rest), race events from ZeepSDK `RacingApi` |
-| `src/Patches.cs` | Harmony patches into the game (player select, names, spawns, deaths, results screen) |
+| `src/Patches.cs` | Harmony patches into the game (player select, names, spawns, deaths, results screen, split-screen outfits). A new patch class does nothing until it is added to `PatchEach` in `Plugin.cs` |
 | `src/Stats.cs` | `StatsTracker`: live per-player tracking every frame (crashes, wheels, hits, knockouts, cats, air time, stunts, finishes), race moments, committing stats after a race. All timing constants are at the top |
 | `src/Data.cs` | Saved data: `Profile`, `PlayerStats` (per PC, summed over PCs), leaderboards, `Store` |
 | `src/Game.cs` | Reading the game: players, names, results, `RaceSummary`, time formatting |
@@ -75,7 +76,7 @@ should run the same version.
 | `src/Session.cs` | Tonight: maps and runs this evening, "fastest on" counts, and every stat per player for the Stats tab's Tonight view (filled in `StatsTracker` next to the lifetime stats); resets after 6 h without racing; this PC only |
 | `src/Sync.cs` | Sync with the server: download, merge, upload with If-Match, version guard |
 | `src/Backups.cs` | Backups by count (30), never by age; a permanent one before each mod update |
-| `src/Outfits.cs` | Remembering and applying outfits per profile |
+| `src/Outfits.cs` | Remembering and applying outfits per profile; garage outfits (Who's playing > Outfit...: a garage favourite copied into the profile, its extra parts added to the split-screen car; names given on this PC in `ProfileData.OutfitNames`, keyed by the whole outfit) |
 | `src/SteamNames.cs` | Steam friends list for adding profiles |
 | `src/Access.cs` | Reflection helpers for private game members |
 | `src/Toolbar.cs` | ZeepSDK toolbar menu |
@@ -134,6 +135,12 @@ timestamp and the race time).
   `groundFloor`.
   - `finished` means the round is over for that player (also after dying).
   - `actuallyFinished` means they really crossed the line.
+- **Outfits in split screen:** every car, Player 1's too, comes from
+  `PlayerManager.CreateCosmeticsFromSplitscreenPlayers(slot)`: the player-select soapbox, hat and one colour for all five
+  colour parts, nothing else. Only one player alone (`SetupCar.DoCarSetupSingleplayer`) gets the full garage outfit
+  (`adventureCosmetics`). The garage's favourites are `ProgressionManager.Instance.GetFavoriteCosmetics()`
+  (`CosmeticIDs`, complete ids, the same ids the profile stores); there is no editing a favourite in the game, only
+  adding and removing. `CosmeticsV16.IDsToCosmetics` turns ids into items; missing ones are `isErrorCosmetic`.
 - **Telling crash types apart** (`DamageCharacterScript.KillCharacter`):
   - **Eject:** caller `ReadyToReset.cs`, forced, reason `Gameplay_Crashed`.
   - **Hard crash:** caller `DamageCharacterScript.cs`, not forced: the driver (who sticks out of the

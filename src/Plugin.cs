@@ -88,6 +88,7 @@ namespace CouchParty
                     typeof(Patch_CreateCharacter_Update),
                     typeof(Patch_CreateCharacter_OnEnable),
                     typeof(Patch_PlayerManager_UpdatePlayerNames),
+                    typeof(Patch_PlayerManager_SplitscreenCosmetics),
                     typeof(Patch_GameMaster_SpawnPlayers),
                     typeof(Patch_ReadyToReset_TimeOut),
                     typeof(Patch_ReadyToReset_ExternalKill),

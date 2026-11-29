@@ -28,6 +28,12 @@ namespace CouchParty
 
         // Players tab
         private int _pickingForSlot = -1;
+        private int _outfitForSlot = -1;                       // Who's playing: whose Outfit... list is open
+        private List<Outfits.GarageChoice> _garageList;        // the garage's favourites, read when that list opens
+        private string _renamingOutfit;                        // OutfitKey of the garage outfit being named
+        private string _outfitNameText;
+        private bool _focusOutfitName;
+        private const string OutfitNameControl = "cp_outfitname";
 
         // Profiles tab
         private string _newName = "";
@@ -234,7 +240,8 @@ namespace CouchParty
                 var mouse = new Vector2(Input.mousePosition.x / scale, (Screen.height - Input.mousePosition.y) / scale);
                 string focused = GUI.GetNameOfFocusedControl();
                 bool typing = focused == NewNameControl || focused == RenameControl || focused == SearchControl ||
-                              focused == SyncUrlControl || focused == SyncKeyControl || focused == WipeControl;
+                              focused == SyncUrlControl || focused == SyncKeyControl || focused == WipeControl ||
+                              focused == OutfitNameControl;
                 _blockInput = _open && (_windowRect.Contains(mouse) || typing);
             }
         }
@@ -261,7 +268,7 @@ namespace CouchParty
             if (Store.LoadWarning != null) GUILayout.Label(Store.LoadWarning, _gold);
 
             GUILayout.BeginHorizontal();
-            TabButton("Players", Tab.Players);
+            TabButton("Who's playing", Tab.Players);
             TabButton("Profiles", Tab.Profiles);
             TabButton("Leaderboard", Tab.Leaderboard);
             TabButton("Stats", Tab.Stats);
@@ -317,6 +324,9 @@ namespace CouchParty
             _confirmDeleteId = _confirmResetId = _renamingId = null;
             _confirmRestore = _confirmClearLevel = _confirmRemove = null;
             _confirmNewEvening = _confirmForget = _wipeOpen = _pickerOpen = false;
+            _outfitForSlot = -1;
+            _garageList = null;
+            _renamingOutfit = null;
         }
 
         // ---------------- Players tab ----------------
@@ -335,23 +345,136 @@ namespace CouchParty
                 GUILayout.BeginVertical(_row);
                 GUILayout.BeginHorizontal();
                 GUILayout.Label($"Player {slot + 1}", _header, GUILayout.Width(150));
-                GUILayout.Label(profile?.Name ?? "(no profile)", profile != null ? _label : _dim, GUILayout.MinWidth(200));
+                GUILayout.Label(profile?.Name ?? "(no profile)", profile != null ? _label : _dim, GUILayout.Width(220));
+                // Fixed width, cut short with "…": a long outfit must not push the buttons out of the window.
+                if (profile != null) GUILayout.Label(Fit(Outfits.OutfitLabel(profile) ?? "Outfit saved at the first race", _smallClip, 520), _smallClip, GUILayout.Width(520));
                 GUILayout.FlexibleSpace();
                 if (active) GUILayout.Label("in game", _green, GUILayout.Width(90));
+                if (profile != null && GUILayout.Button(_outfitForSlot == slot ? "Close" : "Outfit...", _outfitForSlot == slot ? _tabOn : _button, GUILayout.Width(150)))
+                {
+                    _outfitForSlot = _outfitForSlot == slot ? -1 : slot;
+                    _garageList = _outfitForSlot >= 0 ? Outfits.GarageFavourites() : null;
+                    _pickingForSlot = -1;
+                    Redraw();
+                }
                 if (GUILayout.Button(_pickingForSlot == slot ? "Cancel" : "Choose", _button, GUILayout.Width(110)))
                 {
                     _pickingForSlot = _pickingForSlot == slot ? -1 : slot;
+                    _outfitForSlot = -1;
                     Redraw();
                 }
                 GUILayout.EndHorizontal();
 
                 if (_pickingForSlot == slot) DrawProfileChooser(slot);
+                if (_outfitForSlot == slot && profile != null) DrawGarageOutfits(profile);
                 GUILayout.EndVertical();
                 GUILayout.Space(4);
             }
 
             GUILayout.Space(6);
-            GUILayout.Label("Outfits are remembered automatically: each player gets what they last raced with.", _small);
+            GUILayout.Label("Outfits are remembered automatically: each player gets what they last raced with. " +
+                            "Outfit... gives a player one of the game's garage outfits, with the wheels, glasses and colours the player-select screen doesn't have.", _small);
+        }
+
+        /// <summary>Who's playing > Outfit...: the garage's favourite outfits, each with Load (copies it to the player).</summary>
+        private void DrawGarageOutfits(Profile profile)
+        {
+            const float indent = 150;
+            GUILayout.Space(4);
+            GUILayout.BeginHorizontal(); GUILayout.Space(indent);
+            GUILayout.Label($"Load copies an outfit from the game's garage favourites (on this PC) to {profile.Name}. It's {profile.Name}'s own copy: " +
+                            $"changing the outfit in the garage later doesn't change {profile.Name}'s. Load it again to update.\n" +
+                            "Changing the soapbox, hat or colour on the player-select screen changes only that part.", _small);
+            GUILayout.EndHorizontal();
+            GUILayout.Space(4);
+
+            GUILayout.BeginHorizontal(); GUILayout.Space(indent);
+            GUILayout.BeginVertical();
+            GUILayout.Label("Garage favourites", _groupHeader);
+            if (_garageList == null || _garageList.Count == 0)
+                GUILayout.Label("No favourites in the garage yet. Dress the soapbox in the game's garage and save it as a favourite, then come back here.", _dim);
+            else
+            {
+                var keys = Store.Profiles.Profiles.Where(p => p.Garage != null).Select(p => (p.Name, Key: Outfits.OutfitKey(p))).ToList();
+                for (int i = 0; i < _garageList.Count; i++)
+                {
+                    var choice = _garageList[i];
+                    var wearers = choice.Key == null ? new List<string>() : keys.Where(k => k.Key == choice.Key).Select(k => k.Name).ToList();
+                    bool renaming = choice.Key != null && _renamingOutfit == choice.Key;
+                    bool save = renaming && EnterPressedIn(OutfitNameControl);
+                    bool cancel = renaming && KeyPressedIn(OutfitNameControl, KeyCode.Escape);
+
+                    GUILayout.BeginHorizontal(_chip, GUILayout.Width(1080));
+                    GUILayout.BeginVertical();
+                    GUILayout.BeginHorizontal();
+                    if (renaming)
+                    {
+                        GUILayout.Label($"{i + 1}.", _labelBold, GUILayout.ExpandWidth(false));
+                        GUI.SetNextControlName(OutfitNameControl);
+                        _outfitNameText = GUILayout.TextField(_outfitNameText ?? "", 32, _field, GUILayout.Width(360));
+                        if (_focusOutfitName) { GUI.FocusControl(OutfitNameControl); _focusOutfitName = false; }
+                        GUILayout.Label("Enter saves, Esc cancels", _small, GUILayout.ExpandWidth(false));
+                    }
+                    else
+                    {
+                        GUILayout.Label(Fit($"{i + 1}. {Outfits.OutfitName(choice.Key) ?? $"Outfit {i + 1}"}", _labelBold, 560), _labelBold, GUILayout.ExpandWidth(false));
+                        if (wearers.Count > 0)
+                            GUILayout.Label(string.Join(", ", wearers.Take(2)) + (wearers.Count > 2 ? $" +{wearers.Count - 2}" : "") +
+                                            (wearers.Count == 1 ? " has this" : " have this"), _gold, GUILayout.ExpandWidth(false));
+                    }
+                    GUILayout.FlexibleSpace();
+                    GUILayout.EndHorizontal();
+                    GUILayout.Label(Fit(choice.Text, _smallClip, 780), _smallClip, GUILayout.Width(780));
+                    GUILayout.EndVertical();
+                    GUILayout.FlexibleSpace();
+
+                    if (choice.Key != null && GUILayout.Button(renaming ? "Save" : "Rename", renaming ? _tabOn : _button, GUILayout.Width(120)))
+                    {
+                        if (renaming) save = true;
+                        else
+                        {
+                            _renamingOutfit = choice.Key;
+                            _outfitNameText = Outfits.OutfitName(choice.Key) ?? "";
+                            _focusOutfitName = true;
+                            Redraw();
+                        }
+                    }
+                    if (GUILayout.Button("Load", _button, GUILayout.Width(110)))
+                    {
+                        Outfits.LoadGarage(profile, choice.Ids);
+                        FlashProfiles($"{Outfits.OutfitName(choice.Key) ?? $"Outfit {i + 1}"} copied to {profile.Name}.");
+                        Redraw();
+                    }
+                    GUILayout.EndHorizontal();
+
+                    if (save) { Outfits.SetOutfitName(choice.Key, _outfitNameText); _renamingOutfit = null; Redraw(); }
+                    else if (cancel) { _renamingOutfit = null; Redraw(); }
+                }
+            }
+            GUILayout.Space(4);
+            GUILayout.BeginHorizontal();
+            GUI.enabled = profile.Garage != null;
+            if (GUILayout.Button("Plain outfit (lobby only)", _button, GUILayout.Width(330))) { Outfits.ClearGarage(profile); Redraw(); }
+            GUI.enabled = true;
+            GUILayout.Label("Back to just the player-select soapbox, hat and colour.", _small);
+            GUILayout.EndHorizontal();
+            DrawFlash();
+            GUILayout.EndVertical();
+            GUILayout.EndHorizontal();
+        }
+
+        /// <summary>The text cut short with "…" so it fits in `width` (reference pixels) in this style.</summary>
+        private static string Fit(string text, GUIStyle style, float width)
+        {
+            if (string.IsNullOrEmpty(text) || style.CalcSize(new GUIContent(text)).x <= width) return text;
+            int lo = 0, hi = text.Length;
+            while (lo < hi)
+            {
+                int mid = (lo + hi + 1) / 2;
+                if (style.CalcSize(new GUIContent(text.Substring(0, mid).TrimEnd() + "\u2026")).x <= width) lo = mid;
+                else hi = mid - 1;
+            }
+            return text.Substring(0, lo).TrimEnd() + "\u2026";
         }
 
         private void DrawProfileChooser(int slot)
@@ -663,8 +786,9 @@ namespace CouchParty
             if (GUILayout.Button("Sync now", _button, GUILayout.Width(150))) Sync.SyncNow(this);
             GUI.enabled = true;
             GUILayout.FlexibleSpace();
-            bool enabled = GUILayout.Toggle(Plugin.SyncEnabled.Value, " Sync on", _label);
-            if (enabled != Plugin.SyncEnabled.Value) Plugin.SyncEnabled.Value = enabled;
+            GUILayout.Label("Sync", _label);
+            if (GUILayout.Button("On", Plugin.SyncEnabled.Value ? _tabOn : _tabOff, GUILayout.Width(80)) && !Plugin.SyncEnabled.Value) { Plugin.SyncEnabled.Value = true; Redraw(); }
+            if (GUILayout.Button("Off", !Plugin.SyncEnabled.Value ? _tabOn : _tabOff, GUILayout.Width(80)) && Plugin.SyncEnabled.Value) { Plugin.SyncEnabled.Value = false; Redraw(); }
             GUILayout.EndHorizontal();
             GUILayout.Space(8);
 
@@ -786,9 +910,15 @@ namespace CouchParty
             GUILayout.Label("Start fresh", _groupHeader);
             GUILayout.Label("Wipes the data on this PC and, through sync, on every synced PC (including ones that are offline " +
                             "right now: their old data is dropped the next time they sync). A backup that is kept forever is made first.", _small);
-            if (GUILayout.Toggle(!_wipeProfiles, " Wipe stats and leaderboards, keep profiles", _label)) _wipeProfiles = false;
-            if (GUILayout.Toggle(_wipeProfiles, " Wipe everything, including profiles", _label)) _wipeProfiles = true;
-            GUILayout.Space(4);
+            GUILayout.Space(6);
+            // The choice as two buttons, the picked one orange (a Toggle in the label style looks like plain text).
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("What to wipe:", _label, GUILayout.Width(260));
+            if (GUILayout.Button("Stats and leaderboards, keep profiles", !_wipeProfiles ? _tabOn : _tabOff, GUILayout.Width(440))) { _wipeProfiles = false; Redraw(); }
+            if (GUILayout.Button("Everything, including profiles", _wipeProfiles ? _tabOn : _tabOff, GUILayout.Width(400))) { _wipeProfiles = true; Redraw(); }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.Space(6);
             GUILayout.BeginHorizontal();
             GUILayout.Label("Type WIPE to confirm:", _label, GUILayout.Width(260));
             GUI.SetNextControlName(WipeControl);
@@ -1775,6 +1905,7 @@ namespace CouchParty
         private static readonly Color ButtonDelete = new Color(0.77f, 0.11f, 0.14f, 1f);
 
         private Texture2D _texBody, _texTitleBand, _texRowA, _texRowB, _texHeader, _texAccent, _texBarBack, _texBlack, _texShadow;
+        private GUIStyle _labelBold, _smallClip;
         private GUIStyle _groupHeader, _statValue, _barLabel, _ovBand, _ovSmall, _ovSmallGold, _ovCell, _ovCellGold, _ovColHead, _ovMoment,
             _ovRankS, _ovNameS, _ovTimeS, _ovTitleMid, _ovSectionS;
         private GUIStyle[] _medals;
@@ -1926,6 +2057,8 @@ namespace CouchParty
             _ovCenter = new GUIStyle(ov) { fontSize = 24, alignment = TextAnchor.MiddleCenter };
 
             _groupHeader = new GUIStyle(_label) { fontSize = 24, fontStyle = FontStyle.Bold };
+            _labelBold = new GUIStyle(_label) { fontStyle = FontStyle.Bold };
+            _smallClip = new GUIStyle(_small) { wordWrap = false, clipping = TextClipping.Clip };
             _groupHeader.normal.textColor = TimeYellow;
             _statValue = new GUIStyle(_label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleRight };
             _barLabel = new GUIStyle(_label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };

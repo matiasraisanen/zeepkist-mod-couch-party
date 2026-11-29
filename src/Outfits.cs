@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
 using UnityEngine;
+using ZeepkistNetworking;
 
 namespace CouchParty
 {
@@ -84,6 +85,10 @@ namespace CouchParty
                 int s = Game.CompleteId(soapbox), h = Game.CompleteId(hat), c = Game.CompleteId(color);
                 if (profile.SoapboxId == s && profile.HatId == h && profile.ColorId == c) continue;
 
+                // A colour picked on the player-select screen colours arms and legs too, as the game does.
+                if (profile.Garage != null && profile.ColorId != c)
+                    profile.Garage.LeftArm = profile.Garage.RightArm = profile.Garage.LeftLeg = profile.Garage.RightLeg = c;
+
                 profile.SoapboxId = s;
                 profile.HatId = h;
                 profile.ColorId = c;
@@ -96,6 +101,238 @@ namespace CouchParty
                                    $"{profile.SoapboxName} [{s}], {profile.HatName} [{h}], {profile.ColorName} [{c}]");
             }
             if (changed) Store.SaveProfiles();
+        }
+
+        // ---------------- Garage outfits ----------------
+        //
+        // In split screen the game builds every car (Player 1's too) from the player-select screen's soapbox,
+        // hat and one colour only (PlayerManager.CreateCosmeticsFromSplitscreenPlayers); only someone playing
+        // alone gets their whole garage outfit. Who's playing > Outfit... copies one of the garage's favourite
+        // outfits into a profile, and AddGarageParts puts the parts the player-select screen has no choice for
+        // (wheels, paraglider, glasses, horn, arm and leg colours) on that player's car.
+
+        /// <summary>One favourite outfit from the game's garage.</summary>
+        public class GarageChoice
+        {
+            public CosmeticIDs Ids;
+            public string Text;
+            /// <summary>Compared with OutfitKey(profile) to tell who wears it.</summary>
+            public string Key;
+        }
+
+        /// <summary>The garage's favourite outfits on this PC (the Steam account running the game), in the garage's order.</summary>
+        public static List<GarageChoice> GarageFavourites()
+        {
+            var list = new List<GarageChoice>();
+            var favourites = ProgressionManager.Instance?.GetFavoriteCosmetics();
+            if (favourites == null) return list;
+            foreach (var ids in favourites)
+            {
+                if (ids == null) continue;
+                var cos = ToCosmetics(ids);
+                list.Add(new GarageChoice
+                {
+                    Ids = ids,
+                    Text = cos == null ? $"Outfit {list.Count + 1}" : Describe(Name(cos.zeepkist), Name(cos.frontwheels), Name(cos.glasses), Name(cos.hat), Name(cos.color_body)),
+                    Key = cos == null ? null : string.Join(",", new CosmeticItemBase[] { cos.zeepkist, cos.hat, cos.color_body, cos.frontwheels, cos.rearwheels, cos.paraglider,
+                        cos.glasses, cos.horn, cos.color_leftArm, cos.color_rightArm, cos.color_leftLeg, cos.color_rightLeg }
+                        .Select(c => Game.CompleteId(Usable(c)))),
+                });
+            }
+            return list;
+        }
+
+        /// <summary>Copies a garage outfit into a profile: its own copy, later garage changes don't reach it.</summary>
+        public static void LoadGarage(Profile profile, CosmeticIDs ids)
+        {
+            var cos = ToCosmetics(ids);
+            if (profile == null || cos == null) return;
+            profile.SoapboxId = Game.CompleteId(Usable(cos.zeepkist));
+            profile.HatId = Game.CompleteId(Usable(cos.hat));
+            profile.ColorId = Game.CompleteId(Usable(cos.color_body));
+            profile.SoapboxName = Name(cos.zeepkist);
+            profile.HatName = Name(cos.hat);
+            profile.ColorName = Name(cos.color_body);
+            profile.OutfitVersion = 2;
+            profile.Garage = new GarageParts
+            {
+                FrontWheels = Game.CompleteId(Usable(cos.frontwheels)),
+                RearWheels = Game.CompleteId(Usable(cos.rearwheels)),
+                Paraglider = Game.CompleteId(Usable(cos.paraglider)),
+                Glasses = Game.CompleteId(Usable(cos.glasses)),
+                Horn = Game.CompleteId(Usable(cos.horn)),
+                LeftArm = Game.CompleteId(Usable(cos.color_leftArm)),
+                RightArm = Game.CompleteId(Usable(cos.color_rightArm)),
+                LeftLeg = Game.CompleteId(Usable(cos.color_leftLeg)),
+                RightLeg = Game.CompleteId(Usable(cos.color_rightLeg)),
+                WheelsName = Name(cos.frontwheels),
+                GlassesName = Name(cos.glasses),
+                Loaded = DateTime.UtcNow,
+                LoadedSoapbox = profile.SoapboxId,
+                LoadedHat = profile.HatId,
+                LoadedColor = profile.ColorId,
+            };
+            profile.Garage.LoadedKey = OutfitKey(profile);
+            Store.SaveProfiles();
+            Plugin.Log.LogInfo($"Loaded a garage outfit for '{profile.Name}': {DescribeOutfit(profile)}");
+
+            // A player already in the game gets the soapbox, hat and colour now (the next race is built from
+            // these lists), and the player-select screen picks them again so it shows the same.
+            int slot = Array.IndexOf(Store.Profiles.SlotProfileIds, profile.Id);
+            if (slot >= 0 && Game.IsSlotActive(slot))
+            {
+                var pm = PlayerManager.Instance;
+                SetSlotItem(pm, "playersSoapbox", slot, Usable(cos.zeepkist));
+                SetSlotItem(pm, "playersHat", slot, Usable(cos.hat));
+                SetSlotItem(pm, "playersColor", slot, Usable(cos.color_body));
+            }
+            PickAgain(profile.Id);
+        }
+
+        /// <summary>Back to only the player-select soapbox, hat and colour.</summary>
+        public static void ClearGarage(Profile profile)
+        {
+            if (profile?.Garage == null) return;
+            profile.Garage = null;
+            Store.SaveProfiles();
+            Plugin.Log.LogInfo($"'{profile.Name}' is back to the player-select outfit only.");
+        }
+
+        /// <summary>The profile's whole outfit as one string, null without garage parts (see GarageChoice.Key).</summary>
+        public static string OutfitKey(Profile p)
+        {
+            var g = p?.Garage;
+            return g == null ? null : string.Join(",", new[] { p.SoapboxId, p.HatId, p.ColorId, g.FrontWheels, g.RearWheels, g.Paraglider,
+                g.Glasses, g.Horn, g.LeftArm, g.RightArm, g.LeftLeg, g.RightLeg });
+        }
+
+        /// <summary>The name given to a garage outfit on this PC, or null.</summary>
+        public static string OutfitName(string key)
+        {
+            var names = Store.Profiles.OutfitNames;
+            return key != null && names != null && names.TryGetValue(key, out var name) && !string.IsNullOrWhiteSpace(name) ? name : null;
+        }
+
+        public static void SetOutfitName(string key, string name)
+        {
+            if (key == null) return;
+            if (Store.Profiles.OutfitNames == null) Store.Profiles.OutfitNames = new Dictionary<string, string>();
+            if (string.IsNullOrWhiteSpace(name)) Store.Profiles.OutfitNames.Remove(key);
+            else Store.Profiles.OutfitNames[key] = name.Trim();
+            Store.SaveProfiles();
+        }
+
+        /// <summary>What the Who's playing row shows: the garage outfit's name (and what was changed since on
+        /// the player-select screen), else the parts. Null if nothing is saved yet.</summary>
+        public static string OutfitLabel(Profile p)
+        {
+            var g = p?.Garage;
+            string name = OutfitName(g?.LoadedKey);
+            if (name == null) return DescribeOutfit(p);
+            var changed = new List<string>();
+            if (p.SoapboxId != g.LoadedSoapbox) changed.Add("soapbox");
+            if (p.HatId != g.LoadedHat) changed.Add("hat");
+            if (p.ColorId != g.LoadedColor) changed.Add("colour");
+            return changed.Count == 0 ? name
+                : $"{name} ({(changed.Count == 1 ? changed[0] : string.Join(", ", changed.Take(changed.Count - 1)) + " and " + changed.Last())} changed)";
+        }
+
+        /// <summary>The profile's outfit in words. Null if nothing is saved yet.</summary>
+        public static string DescribeOutfit(Profile p)
+        {
+            if (p == null || !p.HasOutfit) return null;
+            return p.Garage != null
+                ? Describe(p.SoapboxName, p.Garage.WheelsName, p.Garage.GlassesName, p.HatName, p.ColorName)
+                : string.Join(", ", new[] { p.SoapboxName, p.HatName, p.ColorName }.Where(n => !string.IsNullOrEmpty(n)));
+        }
+
+        private static string Describe(string soapbox, string wheels, string glasses, string hat, string color) =>
+            string.Join(", ", new[] { soapbox, wheels, glasses ?? "no glasses", hat, color }.Where(n => !string.IsNullOrEmpty(n)));
+
+        /// <summary>Postfix of CreateCosmeticsFromSplitscreenPlayers: adds the profile's garage parts to the car
+        /// the game built from the player-select screen. The soapbox, hat and body colour stay the screen's.</summary>
+        public static void AddGarageParts(int slot, CosmeticsV16 cos)
+        {
+            try
+            {
+                if (cos == null || Game.IsOnline) return;
+                var profile = Store.GetSlotProfile(slot);
+                var g = profile?.Garage;
+                if (g == null) return;
+
+                var parts = ToCosmetics(new CosmeticIDs
+                {
+                    zeepkist = Game.CompleteId(cos.zeepkist), hat = Game.CompleteId(cos.hat),
+                    color_body = Game.CompleteId(cos.color_body), color = Game.CompleteId(cos.color_body),
+                    frontWheels = g.FrontWheels, rearWheels = g.RearWheels, paraglider = g.Paraglider,
+                    glasses = g.Glasses, horn = g.Horn,
+                    color_leftArm = g.LeftArm, color_rightArm = g.RightArm, color_leftLeg = g.LeftLeg, color_rightLeg = g.RightLeg,
+                });
+                if (parts == null) return;
+
+                // Parts this PC's Steam account doesn't have stay as the game made them.
+                cos.frontwheels = Usable(parts.frontwheels) ?? cos.frontwheels;
+                cos.rearwheels = Usable(parts.rearwheels) ?? cos.rearwheels;
+                cos.paraglider = Usable(parts.paraglider) ?? cos.paraglider;
+                cos.glasses = Usable(parts.glasses) ?? cos.glasses;
+                cos.horn = Usable(parts.horn) ?? cos.horn;
+                // A colour changed on the player-select screen since the last save colours arms and legs too.
+                if (Game.CompleteId(cos.color_body) == profile.ColorId)
+                {
+                    cos.color_leftArm = Usable(parts.color_leftArm) ?? cos.color_leftArm;
+                    cos.color_rightArm = Usable(parts.color_rightArm) ?? cos.color_rightArm;
+                    cos.color_leftLeg = Usable(parts.color_leftLeg) ?? cos.color_leftLeg;
+                    cos.color_rightLeg = Usable(parts.color_rightLeg) ?? cos.color_rightLeg;
+                }
+
+                string applied = $"Garage outfit on Player {slot + 1} ('{profile.Name}'): wheels {Name(cos.frontwheels) ?? "-"} / {Name(cos.rearwheels) ?? "-"}, " +
+                                 $"glasses {Name(cos.glasses) ?? "-"}, paraglider {Name(cos.paraglider) ?? "-"}, horn {Name(cos.horn) ?? "-"}, " +
+                                 $"arms {Name(cos.color_leftArm) ?? "-"} / {Name(cos.color_rightArm) ?? "-"}, legs {Name(cos.color_leftLeg) ?? "-"} / {Name(cos.color_rightLeg) ?? "-"}";
+                if (_lastApplied[slot & 3] != applied) Plugin.Debug(_lastApplied[slot & 3] = applied);
+            }
+            catch (Exception e)
+            {
+                if (!_garageFailLogged) Plugin.Log.LogWarning($"Adding garage outfit parts failed (Player {slot + 1}): {e}");
+                _garageFailLogged = true;
+            }
+        }
+
+        private static bool _garageFailLogged;
+        private static readonly string[] _lastApplied = new string[Game.MaxSlots];   // log each player's garage parts once per change
+
+        /// <summary>The game's own conversion from ids to cosmetics. Null if it fails.</summary>
+        private static CosmeticsV16 ToCosmetics(CosmeticIDs ids)
+        {
+            try
+            {
+                var cos = new CosmeticsV16();
+                cos.IDsToCosmetics(ids);
+                return cos;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning($"Reading a garage outfit failed: {e.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>Null for a missing or "error" cosmetic (not in the game, or not on this account).</summary>
+        private static T Usable<T>(T item) where T : CosmeticItemBase =>
+            (UnityEngine.Object)item != null && !item.isErrorCosmetic ? item : null;
+
+        private static string Name(CosmeticItemBase item) => Game.CosmeticName(Usable(item));
+
+        private static void SetSlotItem(object manager, string listName, int slot, object item)
+        {
+            var list = Access.List(manager, listName);
+            if (item != null && list != null && slot < list.Count) list[slot] = item;
+        }
+
+        /// <summary>The player-select screen picks this profile's outfit again (after a Load).</summary>
+        private static void PickAgain(string profileId)
+        {
+            foreach (var state in States.Values)
+                if (state.AppliedProfileId == profileId) state.AppliedProfileId = null;
         }
 
         // ---------------- Preselect on the player-select screen ----------------
