@@ -24,7 +24,7 @@ namespace CouchParty
         /// <summary>2 = ids are complete ids. Older saves used per-family ids, which aren't unique.</summary>
         public int OutfitVersion { get; set; }
 
-        /// <summary>The rest of an outfit loaded from the game's garage favourites (Who's playing > Outfit...),
+        /// <summary>The rest of an outfit loaded from the game's garage favourites (Who's playing > Outfit),
         /// null = only the player-select soapbox, hat and colour. The profile's own copy: the soapbox, hat
         /// and body colour are the three ids above (the lobby edits those), this holds the parts the lobby
         /// has no choice for. Like the rest of the outfit it stays on this PC when syncing.</summary>
@@ -225,7 +225,7 @@ namespace CouchParty
         /// <summary>Profile id assigned to Player 1..4 (null/empty = no profile).</summary>
         public string[] SlotProfileIds { get; set; } = new string[4];
 
-        /// <summary>Names given to garage outfits (Who's playing > Outfit... > Rename), keyed by
+        /// <summary>Names given to garage outfits (Who's playing > Outfit > Rename), keyed by
         /// Outfits.OutfitKey: tied to the parts, not the garage's list position. This PC only.</summary>
         public Dictionary<string, string> OutfitNames { get; set; } = new Dictionary<string, string>();
 

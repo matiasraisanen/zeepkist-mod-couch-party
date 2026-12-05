@@ -53,19 +53,19 @@ Requires **ZeepSDK** (Modkist installs it together with BepInEx).
 
 1. **Profiles tab:** add your friends. Type a name and press Enter, or pick a Steam friend.
 2. **Player-select screen:** let everyone join as usual.
-3. **Who's playing tab:** choose a profile for Player 1, 2, 3 and 4. The game now shows their names. Your picks are remembered.
-   **Outfit...** can give a player a soapbox from the game's garage (see below).
+3. **Who's playing tab:** press **Choose profile** for Player 1, 2, 3 and 4. The game now shows their names. Your picks are remembered.
+   **Outfit** can give a player a soapbox from the game's garage (see below).
 4. Race. Outfits are saved when the race starts and picked again next time.
 
 <details>
 <summary><b>The tabs in the F8 window</b></summary>
 
 - **Who's playing:** who is Player 1–4 in this game, and what each one wears.
-  - **Outfit...** lists the outfits saved as favourites in the game's garage. **Load** copies one to that player. In split screen the game normally gives everyone (Player 1 too) only the soapbox, hat and colour from the player-select screen. A garage outfit also brings its wheels, paraglider, glasses, horn and arm and leg colours.
-  - **Rename** gives a garage outfit a short name (**Enter** saves, **Esc** cancels). The name stays with that outfit on this PC, even if the garage's list changes. The player's row shows it, and says what was changed on the player-select screen since, e.g. "Rocket (hat changed)".
+  - **Outfit** shows the outfits saved as favourites in the game's garage, each with a small picture. **Load** copies one to that player. The one they have on says **Wearing**. In split screen the game normally gives everyone (Player 1 too) only the soapbox, hat and colour from the player-select screen. A garage outfit also brings its wheels, paraglider, glasses, horn and arm and leg colours.
+  - **Rename** gives a garage outfit a short name (**Enter** saves, **Esc** cancels). The name stays with that outfit on this PC, even if the garage's list changes. The player's row shows the name, and says what was changed on the player-select screen since, e.g. "Rocket (hat changed)".
   - It's the player's own copy. Changing the outfit in the garage later doesn't change theirs: **Load** it again to update.
   - Changing the soapbox, hat or colour on the player-select screen changes only that part. A new colour also colours the arms and legs, as the game does.
-  - **Plain outfit (lobby only)** goes back to just the player-select soapbox, hat and colour.
+  - **Plain**, at the end of the list, goes back to just the player-select soapbox, hat and colour.
   - The garage belongs to the Steam account running the game, so each PC has its own favourites. Garage outfits stay on the PC where they were loaded.
 - **Profiles:** add, rename (**Rename**, type, **Enter**; Esc cancels) and manage profiles. Click a profile to see its stats.
   - **Reset** wipes the player's stats and leaderboard times on every synced PC. The profile stays.
@@ -147,7 +147,7 @@ Only **local multiplayer** races (2+ players, not online) count, and only for pl
 <details>
 <summary><b>Cats</b></summary>
 
-- **Cat petted:** your car hits a walking cat at about 4 km/h or more. Each cat counts once per 2 seconds.
+- **Cat petted:** your car hits a cat at about 4 km/h or more. Each cat counts once per 2 seconds.
 - **Crash caused by a cat:** you crash soon after hitting a cat, with the same timing as knockouts.
 
 </details>

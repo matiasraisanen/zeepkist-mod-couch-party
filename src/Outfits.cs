@@ -107,7 +107,7 @@ namespace CouchParty
         //
         // In split screen the game builds every car (Player 1's too) from the player-select screen's soapbox,
         // hat and one colour only (PlayerManager.CreateCosmeticsFromSplitscreenPlayers); only someone playing
-        // alone gets their whole garage outfit. Who's playing > Outfit... copies one of the garage's favourite
+        // alone gets their whole garage outfit. Who's playing > Outfit copies one of the garage's favourite
         // outfits into a profile, and AddGarageParts puts the parts the player-select screen has no choice for
         // (wheels, paraglider, glasses, horn, arm and leg colours) on that player's car.
 
@@ -115,7 +115,6 @@ namespace CouchParty
         public class GarageChoice
         {
             public CosmeticIDs Ids;
-            public string Text;
             /// <summary>Compared with OutfitKey(profile) to tell who wears it.</summary>
             public string Key;
         }
@@ -133,7 +132,6 @@ namespace CouchParty
                 list.Add(new GarageChoice
                 {
                     Ids = ids,
-                    Text = cos == null ? $"Outfit {list.Count + 1}" : Describe(Name(cos.zeepkist), Name(cos.frontwheels), Name(cos.glasses), Name(cos.hat), Name(cos.color_body)),
                     Key = cos == null ? null : string.Join(",", new CosmeticItemBase[] { cos.zeepkist, cos.hat, cos.color_body, cos.frontwheels, cos.rearwheels, cos.paraglider,
                         cos.glasses, cos.horn, cos.color_leftArm, cos.color_rightArm, cos.color_leftLeg, cos.color_rightLeg }
                         .Select(c => Game.CompleteId(Usable(c)))),
@@ -223,12 +221,12 @@ namespace CouchParty
         }
 
         /// <summary>What the Who's playing row shows: the garage outfit's name (and what was changed since on
-        /// the player-select screen), else the parts. Null if nothing is saved yet.</summary>
+        /// the player-select screen). Null without a named garage outfit (the Outfit cards show the rest).</summary>
         public static string OutfitLabel(Profile p)
         {
             var g = p?.Garage;
             string name = OutfitName(g?.LoadedKey);
-            if (name == null) return DescribeOutfit(p);
+            if (name == null) return null;
             var changed = new List<string>();
             if (p.SoapboxId != g.LoadedSoapbox) changed.Add("soapbox");
             if (p.HatId != g.LoadedHat) changed.Add("hat");
@@ -299,6 +297,20 @@ namespace CouchParty
 
         private static bool _garageFailLogged;
         private static readonly string[] _lastApplied = new string[Game.MaxSlots];   // log each player's garage parts once per change
+
+        /// <summary>A garage favourite as cosmetics, for its picture. Null if the game can't read it.</summary>
+        public static CosmeticsV16 GarageCosmetics(CosmeticIDs ids) => ids == null ? null : ToCosmetics(ids);
+
+        /// <summary>Key of the profile's plain outfit (player-select soapbox, hat and colour), for its picture.</summary>
+        public static string PlainKey(Profile p) => p != null && p.HasOutfit ? $"plain:{p.SoapboxId},{p.HatId},{p.ColorId}" : null;
+
+        /// <summary>The profile's plain outfit as cosmetics: soapbox, hat and one colour for every colour part,
+        /// as the game builds a split-screen car.</summary>
+        public static CosmeticsV16 PlainCosmetics(Profile p) => p == null || !p.HasOutfit ? null : ToCosmetics(new CosmeticIDs
+        {
+            zeepkist = p.SoapboxId, hat = p.HatId, color = p.ColorId, color_body = p.ColorId,
+            color_leftArm = p.ColorId, color_rightArm = p.ColorId, color_leftLeg = p.ColorId, color_rightLeg = p.ColorId,
+        });
 
         /// <summary>The game's own conversion from ids to cosmetics. Null if it fails.</summary>
         private static CosmeticsV16 ToCosmetics(CosmeticIDs ids)

@@ -80,8 +80,9 @@ should run the same version.
 | `src/Sync.cs` | Sync with the server: download, merge, upload with If-Match, version guard |
 | `src/Backups.cs` | Backups by count (30), never by age; a permanent one before each mod update |
 | `src/Favourites.cs` | Favourite maps: the star on the map selection list, the key hint added to the game's "Press A to select!", Play favourites in random order, Continue going to the next favourite; saved in `ProfileData.FavouriteMaps` (this PC only). How the game's map list and Continue work is in its header comment |
-| `src/Outfits.cs` | Remembering and applying outfits per profile; garage outfits (Who's playing > Outfit...: a garage favourite copied into the profile, its extra parts added to the split-screen car; names given on this PC in `ProfileData.OutfitNames`, keyed by the whole outfit) |
+| `src/Outfits.cs` | Remembering and applying outfits per profile; garage outfits (Who's playing > Outfit: a garage favourite copied into the profile, its extra parts added to the split-screen car; names given on this PC in `ProfileData.OutfitNames`, keyed by the whole outfit) |
 | `src/SteamNames.cs` | Steam friends list for adding profiles |
+| `src/Thumbnails.cs` | Pictures of outfits for the Outfit cards: a copy of one of the game's display cars (`SetupModelCar`) dressed with `DoCarSetup`, far below the map on its own layer, one picture per frame with its own camera and light, kept per outfit until the game closes. Copies 'Soapbox Model' (player select; looks like the car in a race); the main menu has only 'Soapbox Model Ghost' (browner, like the garage), whose pictures are redrawn once 'Soapbox Model' is loaded |
 | `src/Access.cs` | Reflection helpers for private game members |
 | `src/Toolbar.cs` | ZeepSDK toolbar menu |
 | `server/server.py` | Sync server, Python standard library only, meant to run in Docker behind a reverse proxy with HTTPS. Stores one JSON document, checks per-PC keys, optimistic locking with a revision number (ETag / If-Match), keeps 100 old versions, tells each PC its key's name (`X-CouchParty-PC` header). Knows nothing about the stat fields |
@@ -145,6 +146,8 @@ timestamp and the race time).
   (`adventureCosmetics`). The garage's favourites are `ProgressionManager.Instance.GetFavoriteCosmetics()`
   (`CosmeticIDs`, complete ids, the same ids the profile stores); there is no editing a favourite in the game, only
   adding and removing. `CosmeticsV16.IDsToCosmetics` turns ids into items; missing ones are `isErrorCosmetic`.
+  `SetupModelCar.DoCarSetup(cosmetics, doLights, isOnlineGhost, disableParticles)` dresses a display car (garage, player
+  select) with a whole outfit; Couch Party uses a copy of one for outfit pictures (reflection, it may be private).
 - **Map selection and Continue:** the map list is `SelectNextLevelMenu` (scene `SelectLevelScene`), 10 rows a page.
   `InterfaceWithLevelSelector.Update` writes "Press A to select!" (`card_pressToSelect`) every frame and reads only
   up/down/left/right/accept/cancel, so X and Y on a controller are free there.
