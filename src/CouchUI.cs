@@ -10,7 +10,7 @@ namespace CouchParty
     /// <summary>All Couch Party on-screen UI, drawn with Unity's immediate-mode GUI.</summary>
     public class CouchUI : MonoBehaviour
     {
-        public enum Tab { Players, Profiles, Leaderboard, Stats, Fame, Tonight, Backups, Sync }
+        public enum Tab { Players, Profiles, Leaderboard, Stats, Fame, Tonight, Backups, Sync, Cosmetics }
 
         public static CouchUI Instance { get; private set; }
 
@@ -182,6 +182,7 @@ namespace CouchParty
                 }
                 catch (Exception e) { Plugin.Debug("Messenger not available: " + e.Message); }
                 Sync.SyncNow(this); // pull what other PCs added (does nothing if sync isn't set up)
+                StartCoroutine(Updates.Check());
             }
 
             if (Input.GetKeyDown(Plugin.ToggleWindowKey.Value))
@@ -274,6 +275,13 @@ namespace CouchParty
             GUILayout.BeginHorizontal();
             GUILayout.Label("Couch Party", _title);
             GUILayout.FlexibleSpace();
+            if (GUILayout.Button("Unlock cosmetics", _tab == Tab.Cosmetics ? _tabOn : _button, GUILayout.Width(230)))
+            {
+                _tab = Tab.Cosmetics;
+                _scroll = Vector2.zero;
+                ForgetRowState();
+                Redraw();
+            }
             string syncLabel = Sync.Busy ? "Sync..." : Sync.LastError != null ? "Sync (!)" : "Sync";
             if (GUILayout.Button(syncLabel, _tab == Tab.Sync ? _tabOn : _button, GUILayout.Width(120))) { OpenSyncTab(); ForgetRowState(); Redraw(); }
             if (GUILayout.Button("Backups", _tab == Tab.Backups ? _tabOn : _button, GUILayout.Width(140)))
@@ -310,6 +318,7 @@ namespace CouchParty
                 case Tab.Tonight: DrawTonightTab(); break;
                 case Tab.Backups: DrawBackupsTab(); break;
                 case Tab.Sync: DrawSyncTab(); break;
+                case Tab.Cosmetics: DrawCosmeticsTab(); break;
             }
             GUILayout.EndScrollView();
 
@@ -835,7 +844,7 @@ namespace CouchParty
             // Status
             if (Sync.Busy) GUILayout.Label("Syncing...", _gold);
             else if (Sync.LastError != null) GUILayout.Label("Last sync failed: " + Sync.LastError, _gold);
-            else if (Sync.LastSync.HasValue) GUILayout.Label($"{Sync.LastResult} at {Sync.LastSync:t}", _green);
+            else if (Sync.LastSync.HasValue) GUILayout.Label($"{Sync.LastResult} at {Game.Clock(Sync.LastSync.Value)}", _green);
             else if (!Sync.Configured) GUILayout.Label("Not set up on this PC.", _dim);
             else GUILayout.Label("Not synced yet this session.", _dim);
             GUILayout.Label("Syncs when the game starts and a few seconds after each race or profile change.", _small);
@@ -860,6 +869,66 @@ namespace CouchParty
         }
 
         // ---------------- Backups page ----------------
+
+        // ---------------- Unlock cosmetics ----------------
+
+        /// <summary>F8 > Unlock cosmetics (the user, 2026-12-08): the adventure's gift sets, each with how many of its gifts
+        /// this Steam account has and a button that collects the rest, and one for all sets; a warning that a complete
+        /// set also gives its Steam achievement. Every button ends in ":D" (the user's wish). No popup or sound per gift
+        /// (Gifts): the line beside the last button says what was got.</summary>
+        private void DrawCosmeticsTab()
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Unlock cosmetics", _groupHeader);
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("Back", _button, GUILayout.Width(100))) { _tab = Tab.Players; ForgetRowState(); Redraw(); }
+            GUILayout.EndHorizontal();
+            GUILayout.Label("Collects the adventure's gifts without driving to them, so every soapbox, hat, colour and wheel can be picked " +
+                            "for the profiles' outfits. They are unlocked for the Steam account that is running the game on this PC.", _small);
+            GUILayout.Space(8);
+            GUILayout.Label("Careful: when a set is complete, the game also gives its Steam achievement to the Steam account that is " +
+                            "running the game. An achievement can't be taken back.", _warn);
+            GUILayout.Space(10);
+
+            var sets = Gifts.Ready() ? Gifts.Sets() : new List<Gifts.Set>();
+            if (sets.Count == 0)
+            {
+                GUILayout.Label("The game hasn't loaded its gifts yet. Try again in a moment, or from the main menu.", _dim);
+                return;
+            }
+            bool click = false;
+            int? which = null;
+            foreach (var set in sets)
+            {
+                GUILayout.BeginVertical(_row);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(set.Name, _header, GUILayout.Width(300));
+                ProgressBar($"{set.Have} / {set.Total}", set.Total > 0 ? (float)set.Have / set.Total : 0f, 520f);
+                if (!set.Achievement) { GUILayout.Space(14); GUILayout.Label("no achievement", _dim); }
+                GUILayout.FlexibleSpace();
+                if (set.Complete) GUILayout.Label("All collected", _greenCenter, GUILayout.Width(230));
+                else if (GUILayout.Button("Collect :D", _tabOn, GUILayout.Width(222))) { click = true; which = set.Type; }
+                GUILayout.EndHorizontal();
+                GUILayout.EndVertical();
+                GUILayout.Space(4);
+            }
+            GUILayout.Space(8);
+            GUILayout.BeginHorizontal();
+            if (sets.Any(st => !st.Complete) && GUILayout.Button("Collect them all :D", _collectAll, GUILayout.Width(340))) { click = true; which = null; }
+            string result = Gifts.LastResult;
+            if (!string.IsNullOrEmpty(result))
+            {
+                GUILayout.Space(10);
+                GUILayout.Label(result, result.StartsWith("Collected") ? _green : _gold);
+            }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            if (click)
+            {
+                Gifts.Collect(which);      // catches its own errors: Redraw must not run inside a try
+                Redraw();
+            }
+        }
 
         private void DrawBackupsTab()
         {
@@ -896,14 +965,14 @@ namespace CouchParty
             {
                 GUILayout.BeginVertical(_row);
                 GUILayout.BeginHorizontal();
-                GUILayout.Label($"{b.Created:g}", _header, GUILayout.Width(260));
+                GUILayout.Label(Game.DateClock(b.Created), _header, GUILayout.Width(260));
                 GUILayout.Label(b.Reason + (b.Keep ? "  (kept forever)" : ""), b.Keep ? _gold : _label);
                 GUILayout.FlexibleSpace();
                 if (_confirmRestore == b.Folder)
                 {
                     if (GUILayout.Button("Really restore?", _button, GUILayout.Width(190)))
                     {
-                        try { Backups.Restore(b); FlashProfiles($"Restored the backup from {b.Created:g}. (Your previous data was backed up first.)"); }
+                        try { Backups.Restore(b); FlashProfiles($"Restored the backup from {Game.DateClock(b.Created)}. (Your previous data was backed up first.)"); }
                         catch (Exception e) { FlashProfiles("Restore failed: " + e.Message); }
                         _confirmRestore = null;
                         _backupList = null;
@@ -1244,9 +1313,9 @@ namespace CouchParty
             GUILayout.EndHorizontal();
         }
 
-        private void ProgressBar(string label, float fraction)
+        private void ProgressBar(string label, float fraction, float width = 0f)
         {
-            var r = GUILayoutUtility.GetRect(1, 34, GUILayout.ExpandWidth(true));
+            var r = width > 0f ? GUILayoutUtility.GetRect(width, 34, GUILayout.Width(width)) : GUILayoutUtility.GetRect(1, 34, GUILayout.ExpandWidth(true));
             GUI.DrawTexture(r, _texBarBack);
             GUI.DrawTexture(new Rect(r.x, r.y, r.width * Mathf.Clamp01(fraction), r.height), _texAccent);
             ShadowLabel(new Rect(r.x + 12, r.y, r.width - 24, r.height), label, _barLabel);
@@ -1263,37 +1332,9 @@ namespace CouchParty
                 return;
             }
 
-            var categories = new List<(string title, string about, Func<Profile, double> value, Func<double, string> format)>
-            {
-                ("Record hoarder", "Holds the #1 time on the most maps right now", p => RecordsHeld(p), v => Count(v, "map")),
-                ("Most wins", "Most races won", p => p.Stats.Wins, v => Count(v, "win")),
-                ("Record breaker", "Broke an existing map record most often", p => p.Stats.RecordsBroken, v => Count(v, "record")),
-                ("PB machine", "Beat their own best time most often", p => p.Stats.PersonalBests, v => Count(v, "PB")),
-                ("Speed demon", "Highest top speed ever", p => p.Stats.TopSpeedKmh, v => $"{v:0} km/h"),
-                ("Road tripper", "Longest total distance driven", p => p.Stats.DistanceMeters, v => Km(v)),
-                ("Frequent flyer", "Most total time in the air", p => p.Stats.AirSeconds, v => AirTime(v)),
-                ("Moon landing", "Longest single jump (landed)", p => p.Stats.LongestJumpSeconds, v => $"{v:0.0} s"),
-                ("Acrobat", "Most flips landed (front flips and backflips, without crashing)", p => p.Stats.FrontFlips + p.Stats.Backflips, v => Count(v, "flip")),
-                ("Tumble dryer", "Most flips in one jump (landed)", p => p.Stats.MostFlipsInJump, v => Count(v, "flip")),
-                ("Corkscrew", "Most barrel rolls landed (without crashing)", p => p.Stats.BarrelRolls, v => Count(v, "roll")),
-                ("Rotisserie", "Most barrel rolls in one jump (landed)", p => p.Stats.MostRollsInJump, v => Count(v, "roll")),
-                ("Spin doctor", "Biggest flat spin landed, in exact degrees", p => p.Stats.BiggestSpin, v => $"{v:0}°"),
-                ("Moonwalker", "Most finishes crossing the line backwards", p => p.Stats.ReverseFinishes, v => Count(v, "reverse finish", "reverse finishes")),
-                ("Crash king", "Most hard crashes (actually hit something)", p => p.Stats.HardCrashes, v => Count(v, "crash", "crashes")),
-                ("Ejector seat", "Ejected the most", p => p.Stats.Ejects, v => Count(v, "eject")),
-                ("Snail", "Timed out the most (too slow for 10 seconds)", p => p.Stats.Timeouts, v => Count(v, "timeout")),
-                ("Wheel donor", "Lost the most wheels", p => p.Stats.WheelsLost, v => Count(v, "wheel")),
-                ("Limping home", "Most finishes with wheels missing", p => p.Stats.DamagedFinishes, v => Count(v, "finish", "finishes")),
-                ("No-wheel hero", "Most finishes with no wheels left", p => p.Stats.ZeroWheelFinishes, v => Count(v, "finish", "finishes")),
-                ("Stuntman", "Most finishes on foot, after ejecting from the car", p => p.Stats.OnFootFinishes, v => Count(v, "on foot finish", "on foot finishes")),
-                ("Shortcut hunter", "Crossed the finish but missed checkpoints most often", p => p.Stats.ShortcutFinishes, v => Count(v, "shortcut finish", "shortcut finishes")),
-                ("Bumper car champ", "Rammed other racers the most", p => p.Stats.RammedOthers, v => Count(v, "ram")),
-                ("Demolition derby", "Most knockouts: rammed another racer who then crashed soon after", p => p.Stats.Knockouts, v => Count(v, "knockout")),
-                ("Wheel snatcher", "Knocked the most wheels off other racers", p => p.Stats.WheelsKnockedOff, v => Count(v, "wheel")),
-                ("Punching bag", "Got rammed by other racers the most", p => p.Stats.GotRammed, v => Count(v, "time")),
-                ("Cat lover", "Petted the most cats (with their car)", p => p.Stats.CatsPetted, v => Count(v, "cat")),
-                ("Cat's revenge", "Crashed the most after hitting a cat", p => p.Stats.CatCrashes, v => Count(v, "crash", "crashes")),
-            };
+            // Record hoarder has no stat of its own: it is who holds the records right now.
+            var categories = Trophies.Select(t => (t.title, t.about,
+                value: t.value != null ? (Func<Profile, double>)(p => t.value(p.Stats)) : (p => RecordsHeld(p)), t.format)).ToList();
 
             int perRow = Columns;
             float col = (_windowRect.width - 95 - (perRow - 1) * 10) / perRow; // leaves room for the scrollbar
@@ -1340,30 +1381,61 @@ namespace CouchParty
 
         private bool _confirmNewEvening;
 
-        /// <summary>Tonight's awards: who leads each silly category this evening. A card shows once someone has scored.</summary>
-        private static readonly (string title, Func<PlayerStats, double> value, Func<double, string> text)[] TonightAwards =
+        /// <summary>Every trophy, once: the Hall of Fame shows the top three of all time (`about` explains it,
+        /// `format` writes the number), Tonight's awards the evening's leader (`tonight` writes the line under
+        /// the name, which has to make sense without `about`). The user, 2026-12-08: "Tonight's awards should
+        /// show the same as Hall of Fame shows. would be fun to track all from the day". `value` null: Record
+        /// hoarder, which is who holds the records now (Hall of Fame) or is fastest on most maps tonight.</summary>
+        private static readonly (string title, string about, Func<PlayerStats, double> value, Func<double, string> format, Func<double, string> tonight)[] Trophies =
         {
-            ("Demolition derby", s => s.Knockouts, v => Count(v, "knockout")),
-            ("Punching bag", s => s.GotRammed, v => "got rammed " + Count(v, "time")),
-            ("Crash king", s => s.HardCrashes, v => Count(v, "hard crash", "hard crashes")),
-            ("Cat lover", s => s.CatsPetted, v => "petted " + Count(v, "cat")),
-            ("Moon landing", s => s.LongestJumpSeconds, v => $"{v:0.0} s jump"),
-            ("Spin doctor", s => s.BiggestSpin, v => $"{v:0}\u00b0 spin"),
-            ("Stuntman", s => s.OnFootFinishes, v => Count(v, "on foot finish", "on foot finishes")),
+            ("Record hoarder", "Holds the #1 time on the most maps right now", null, v => Count(v, "map"), v => "fastest on " + Count(v, "map")),
+            ("Most wins", "Most races won", s => s.Wins, v => Count(v, "win"), v => Count(v, "win")),
+            ("Record breaker", "Broke an existing map record most often", s => s.RecordsBroken, v => Count(v, "record"), v => Count(v, "record") + " broken"),
+            ("PB machine", "Beat their own best time most often", s => s.PersonalBests, v => Count(v, "PB"), v => Count(v, "PB")),
+            ("Speed demon", "Highest top speed ever", s => s.TopSpeedKmh, v => $"{v:0} km/h", v => $"{v:0} km/h"),
+            ("Road tripper", "Longest total distance driven", s => s.DistanceMeters, v => Km(v), v => Km(v)),
+            ("Frequent flyer", "Most total time in the air", s => s.AirSeconds, v => AirTime(v), v => AirTime(v) + " in the air"),
+            ("Moon landing", "Longest single jump (landed)", s => s.LongestJumpSeconds, v => $"{v:0.0} s", v => $"{v:0.0} s jump"),
+            ("Acrobat", "Most flips landed (front flips and backflips, without crashing)", s => s.FrontFlips + s.Backflips, v => Count(v, "flip"), v => Count(v, "flip")),
+            ("Tumble dryer", "Most flips in one jump (landed)", s => s.MostFlipsInJump, v => Count(v, "flip"), v => Count(v, "flip") + " in one jump"),
+            ("Corkscrew", "Most barrel rolls landed (without crashing)", s => s.BarrelRolls, v => Count(v, "roll"), v => Count(v, "barrel roll")),
+            ("Rotisserie", "Most barrel rolls in one jump (landed)", s => s.MostRollsInJump, v => Count(v, "roll"), v => Count(v, "roll") + " in one jump"),
+            ("Spin doctor", "Biggest flat spin landed, in exact degrees", s => s.BiggestSpin, v => $"{v:0}\u00b0", v => $"{v:0}\u00b0 spin"),
+            ("Moonwalker", "Most finishes crossing the line backwards", s => s.ReverseFinishes, v => Count(v, "reverse finish", "reverse finishes"), v => Count(v, "reverse finish", "reverse finishes")),
+            ("Crash king", "Most hard crashes (actually hit something)", s => s.HardCrashes, v => Count(v, "crash", "crashes"), v => Count(v, "hard crash", "hard crashes")),
+            ("Ejector seat", "Ejected the most", s => s.Ejects, v => Count(v, "eject"), v => Count(v, "eject")),
+            ("Snail", "Timed out the most (too slow for 10 seconds)", s => s.Timeouts, v => Count(v, "timeout"), v => Count(v, "timeout")),
+            ("Wheel donor", "Lost the most wheels", s => s.WheelsLost, v => Count(v, "wheel"), v => Count(v, "wheel") + " lost"),
+            ("Limping home", "Most finishes with wheels missing", s => s.DamagedFinishes, v => Count(v, "finish", "finishes"), v => Count(v, "finish", "finishes") + " missing wheels"),
+            // One trophy per number of wheels left (the user, 2026-12-08: "give the rest of the lost wheel finishes a hall of fame trophy too").
+            ("Tricycle", "Most finishes on three wheels", s => s.ThreeWheelFinishes, v => Count(v, "finish", "finishes"), v => Count(v, "finish", "finishes") + " on three wheels"),
+            ("Bicycle", "Most finishes on two wheels", s => s.TwoWheelFinishes, v => Count(v, "finish", "finishes"), v => Count(v, "finish", "finishes") + " on two wheels"),
+            ("Unicycle", "Most finishes on one wheel", s => s.OneWheelFinishes, v => Count(v, "finish", "finishes"), v => Count(v, "finish", "finishes") + " on one wheel"),
+            ("No-wheel hero", "Most finishes with no wheels left", s => s.ZeroWheelFinishes, v => Count(v, "finish", "finishes"), v => Count(v, "finish", "finishes") + " with no wheels"),
+            ("Stuntman", "Most finishes on foot, after ejecting from the car", s => s.OnFootFinishes, v => Count(v, "on foot finish", "on foot finishes"), v => Count(v, "on foot finish", "on foot finishes")),
+            ("Shortcut hunter", "Crossed the finish but missed checkpoints most often", s => s.ShortcutFinishes, v => Count(v, "shortcut finish", "shortcut finishes"), v => Count(v, "shortcut finish", "shortcut finishes")),
+            ("Bumper car champ", "Rammed other racers the most", s => s.RammedOthers, v => Count(v, "ram"), v => "rammed others " + Count(v, "time")),
+            ("Demolition derby", "Most knockouts: rammed another racer who then crashed soon after", s => s.Knockouts, v => Count(v, "knockout"), v => Count(v, "knockout")),
+            ("Wheel snatcher", "Knocked the most wheels off other racers", s => s.WheelsKnockedOff, v => Count(v, "wheel"), v => Count(v, "wheel") + " knocked off"),
+            ("Punching bag", "Got rammed by other racers the most", s => s.GotRammed, v => Count(v, "time"), v => "got rammed " + Count(v, "time")),
+            ("Cat lover", "Petted the most cats (with their car)", s => s.CatsPetted, v => Count(v, "cat"), v => "petted " + Count(v, "cat")),
+            ("Cat's revenge", "Crashed the most after hitting a cat", s => s.CatCrashes, v => Count(v, "crash", "crashes"), v => Count(v, "crash", "crashes") + " after a cat"),
         };
 
+        /// <summary>Tonight's awards: who leads each trophy this evening. A card shows once someone has scored.</summary>
         private void DrawTonightAwards()
         {
             GUILayout.Label("Tonight's awards", _groupHeader);
             var stats = Session.Current.Stats;
             var cards = new List<(string title, string who, string text)>();
-            foreach (var a in TonightAwards)
+            foreach (var a in Trophies)
             {
-                double best = stats.Values.Select(a.value).DefaultIfEmpty(0).Max();
+                Func<KeyValuePair<string, PlayerStats>, double> value = kv => a.value != null ? a.value(kv.Value) : Session.FastestOn(kv.Key);
+                double best = stats.Select(value).DefaultIfEmpty(0).Max();
                 if (best <= 0) continue;
                 // Ties: everyone on the top value.
-                var names = stats.Where(kv => a.value(kv.Value) == best).Select(kv => Session.NameOf(kv.Key)).OrderBy(n => n);
-                cards.Add((a.title, string.Join(" & ", names), a.text(best)));
+                var names = stats.Where(kv => value(kv) == best).Select(kv => Session.NameOf(kv.Key)).OrderBy(n => n);
+                cards.Add((a.title, string.Join(" & ", names), a.tonight(best)));
             }
             if (cards.Count == 0)
             {
@@ -1371,8 +1443,8 @@ namespace CouchParty
                 return;
             }
 
-            int perRow = Columns >= 4 ? TonightAwards.Length : 4;
-            float cardW = (_windowRect.width - 70 - (perRow - 1) * 8) / perRow;
+            int perRow = Columns >= 4 ? 6 : 4; // six across the full window: room for "Bumper car champ" and a line of text
+            float cardW = (_windowRect.width - 78 - (perRow - 1) * 8) / perRow, textW = cardW - 22;
             for (int i = 0; i < cards.Count; i += perRow)
             {
                 if (i > 0) GUILayout.Space(8);
@@ -1382,8 +1454,8 @@ namespace CouchParty
                     if (j > i) GUILayout.Space(8);
                     GUILayout.BeginVertical(_row, GUILayout.Width(cardW));
                     GUILayout.Label(cards[j].title, _gold);
-                    GUILayout.Label(cards[j].who, _header);
-                    GUILayout.Label(cards[j].text, _small);
+                    GUILayout.Label(Fit(cards[j].who, _header, textW), _header);          // a tie of four names is long
+                    GUILayout.Label(Fit(cards[j].text, _smallClip, textW), _smallClip);
                     GUILayout.EndVertical();
                 }
                 GUILayout.FlexibleSpace();
@@ -1395,7 +1467,7 @@ namespace CouchParty
         {
             var data = Session.Current;
             int maps = Session.MapsTonight;
-            GUILayout.Label($"Started {data.Started:t}  |  {maps} map{(maps == 1 ? "" : "s")}  |  {Session.RunsTonight} runs. " +
+            GUILayout.Label($"Started {Game.Clock(data.Started)}  |  {maps} map{(maps == 1 ? "" : "s")}  |  {Session.RunsTonight} runs. " +
                             $"A new evening starts after {Plugin.SessionResetHours.Value} hours without racing.", _small);
             GUILayout.Space(6);
 
@@ -1974,6 +2046,7 @@ namespace CouchParty
 
         private Texture2D _texBody, _texTitleBand, _texRowA, _texRowB, _texHeader, _texAccent, _texBarBack, _texBlack, _texShadow;
         private GUIStyle _labelBold, _smallClip;
+        private GUIStyle _warn, _collectAll;
         private GUIStyle _groupHeader, _statValue, _barLabel, _ovBand, _ovSmall, _ovSmallGold, _ovCell, _ovCellGold, _ovColHead, _ovMoment,
             _ovRankS, _ovNameS, _ovTimeS, _ovTitleMid, _ovSectionS;
         private GUIStyle[] _medals;
@@ -2078,6 +2151,11 @@ namespace CouchParty
             _tabOn = new GUIStyle(_tabOff);
             _tabOn.normal = new GUIStyleState { background = orange, textColor = Color.white };
             _tabOn.hover = _tabOn.normal;
+            // Unlock cosmetics: the warning, dark on yellow, and the big button.
+            _warn = new GUIStyle(_label) { fontSize = 20, fontStyle = FontStyle.Bold, wordWrap = true, padding = new RectOffset(14, 14, 10, 10) };
+            _warn.normal.background = Tex(TimeYellow);
+            _warn.normal.textColor = new Color(0.16f, 0.02f, 0.02f);
+            _collectAll = new GUIStyle(_tabOn) { fontSize = 24, padding = new RectOffset(12, 12, 10, 10) };
             GUIStyle Colored(Color c)
             {
                 var st = new GUIStyle(_button);

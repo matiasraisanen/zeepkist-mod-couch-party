@@ -3,6 +3,7 @@
 Couch Party is a BepInEx mod for **Zeepkist**, for **local split-screen multiplayer** (2 to 4 players
 on one PC). It adds player profiles (Steam friends or custom names, outfits remembered), local
 leaderboards per map, lifetime stats with a Hall of Fame, a "Tonight" view of the evening's session,
+a 3D race view after each race,
 backups, and optional sync between PCs through your own small server (`server/`).
 
 ## Conventions
@@ -41,7 +42,7 @@ from NuGet.
 dotnet run --project tests/CouchParty.Tests -c Release
 ```
 
-The tests (84 checks, plus python3 server/test_server.py) cover sync merging (including joining duplicate Steam profiles and PC names), old save files, Start fresh and the version guard. They must
+The tests (95 checks, plus python3 server/test_server.py) cover sync merging (including joining duplicate Steam profiles and PC names, and shared maps), old save files, Start fresh and the version guard. They must
 print `ALL PASSED`.
 
 ```bash
@@ -58,7 +59,11 @@ constructor, `IDsToCosmetics` and its part fields, `CosmeticItemBase.isErrorCosm
 `AnimateWhitePanel.AnimateTheCircle`, `UIManager.CloseAll`, `GameMaster.setupScript` / `currentLevelMode`,
 `SetupGame.GlobalLevel`, `PlayerManager.steamAchiever` (all public in the real DLL).
 
-**Packaging a release:** `dist/CouchParty-<version>.zip` contains `CouchParty.dll` and `README.md`.
+**Packaging a release:** `installer/release-assets.sh` (after a build) puts four files in `dist/release-<version>/`,
+and a release needs all four: `CouchParty-<version>.zip` (`CouchParty.dll` and `README.md`), `CouchParty.dll` (what the
+self-update downloads: `Updates.cs` looks for exactly that asset name), `install.ps1` (the one-line installer, linked
+from the README as `releases/latest/download/install.ps1`) and `ZeepSDK.zip` (ZeepSDK and its libraries from the game
+PC, with `installer/THIRD-PARTY-NOTICES.txt`; ZeepSDK is MIT, MoonSharp BSD-3, the System.* libraries MIT).
 
 **Version bump** (two places): `Plugin.Version` in `src/Plugin.cs` and `<Version>` in
 `CouchParty.csproj`.
@@ -74,20 +79,30 @@ should run the same version.
 | `src/Stats.cs` | `StatsTracker`: live per-player tracking every frame (crashes, wheels, hits, knockouts, cats, air time, stunts, finishes), race moments, committing stats after a race. All timing constants are at the top |
 | `src/Data.cs` | Saved data: `Profile`, `PlayerStats` (per PC, summed over PCs), leaderboards, `Store` |
 | `src/Game.cs` | Reading the game: players, names, results, `RaceSummary`, time formatting |
-| `src/CouchUI.cs` | All IMGUI: F8 window tabs (Players, Profiles, Leaderboard, Stats, Hall of Fame, Tonight, Backups, Sync), pre-race popup, new record popup, results screen panels (layout "B"), the favourites line next to Continue |
+| `src/CouchUI.cs` | All IMGUI: F8 window tabs (Players, Profiles, Leaderboard, Stats, Hall of Fame, Tonight, Backups, Sync, Unlock cosmetics), pre-race popup, new record popup, results screen panels (layout "B"), the favourites line next to Continue. The trophies are one list (`Trophies`): the Hall of Fame shows each one's top three of all time, Tonight's awards the evening's leader |
 | `src/LiveRecords.cs` | "NEW MAP RECORD!" the moment someone crosses the line |
 | `src/Session.cs` | Tonight: maps and runs this evening, "fastest on" counts, and every stat per player for the Stats tab's Tonight view (filled in `StatsTracker` next to the lifetime stats); resets after 6 h without racing; this PC only |
 | `src/Sync.cs` | Sync with the server: download, merge, upload with If-Match, version guard |
+| `src/SharedMaps.cs` | Maps shared through sync: the folders in `Levels` named in Sync / Shared map folders; the document lists each map ("folder/map") with its files' SHA-256, the files go to `/api/files/<sha256>` once; newer copy wins; every PC downloads every map. No deletes. Also the adventure levels' pictures (`SyncDoc.Pictures`, Sync / Adventure pictures): the whole folder `BepInEx/adventure-thumbnails` as one entry like a map's |
+| `src/AdventureThumbs.cs` | Map pictures: our own pictures of the adventure levels (`BepInEx/adventure-thumbnails/<level UID>.jpg`, made by the track builder's tools, never in the repo) in place of the game's thumbnails, enlarged on the level browser; a Track Builder map's picture enlarged too, with its author line under it. Settings: `[Map pictures]`. Copied from the Cartographer on 2026-12-08; does nothing while a Cartographer that still has its own `AdventureThumbs` is installed |
+| `src/Gifts.cs` | Unlock cosmetics: collects the adventure's gifts one set (the game's gift types 0 to 7) at a time or all at once, through the game's own unlock path, all by reflection; completing a set gives its Steam achievement, so the page warns. No popup, sound or message per gift. Its page is `CouchUI.DrawCosmeticsTab` (every button there ends in ":D", the user's wish). Copied from the Cartographer's `GiftCollector` on 2026-12-08 |
+| `src/Updates.cs` | Self-update from the GitHub release: downloads `CouchParty.dll` as `CouchParty-<version>.dll` next to this one; BepInEx loads only the newest copy of a plugin, so it runs from the next start and then deletes the older copies |
 | `src/Backups.cs` | Backups by count (30), never by age; a permanent one before each mod update |
 | `src/Favourites.cs` | Favourite maps: the star on the map selection list, the key hint added to the game's "Press A to select!", Play favourites in random order, Continue going to the next favourite; saved in `ProfileData.FavouriteMaps` (this PC only). How the game's map list and Continue work is in its header comment |
 | `src/Outfits.cs` | Remembering and applying outfits per profile; garage outfits (Who's playing > Outfit: a garage favourite copied into the profile, its extra parts added to the split-screen car; names given on this PC in `ProfileData.OutfitNames`, keyed by the whole outfit) |
 | `src/SteamNames.cs` | Steam friends list for adding profiles |
 | `src/Thumbnails.cs` | Pictures of outfits for the Outfit cards: a copy of one of the game's display cars (`SetupModelCar`) dressed with `DoCarSetup`, far below the map on its own layer, one picture per frame with its own camera and light, kept per outfit until the game closes. Copies 'Soapbox Model' (player select; looks like the car in a race); the main menu has only 'Soapbox Model Ghost' (browner, like the garage), whose pictures are redrawn once 'Soapbox Model' is loaded |
+| `src/MapOverlay.cs` | The race view: after a local race the track in 3D over the results screen with every player's run (trails, crash and eject crosses, hit, obstacle and cat marks, uncollected gifts), ride-along and free camera on the sticks; also the corner minimap (off by default). Its own Harmony patches (nested classes, listed in `PatchEach`), its own detection of crashes, ejects and hits. Settings: `[Race view]` and `[Map]`. Copied from the Cartographer (the track builder's private mod) on 2026-12-08, where it was written and tuned; see below |
+| `src/Map3D.cs` | The race view's picture: copies of the road pieces' meshes in a "map world" 40 km under the level on a free layer (not 31: `Thumbnails`), its own camera into a RenderTexture |
+| `src/MapHelpers.cs` | What the race view reads from the game: road piece ids (`MapPieces`), surfaces (`Surfaces`), a material's colour (`MapColour`), gifts (`MapGifts`) |
 | `src/Access.cs` | Reflection helpers for private game members |
 | `src/Toolbar.cs` | ZeepSDK toolbar menu |
 | `server/server.py` | Sync server, Python standard library only, meant to run in Docker behind a reverse proxy with HTTPS. Stores one JSON document, checks per-PC keys, optimistic locking with a revision number (ETag / If-Match), keeps 100 old versions, tells each PC its key's name (`X-CouchParty-PC` header). Knows nothing about the stat fields |
 | `tests/CouchParty.Tests` | Test program for merging and save files |
 | `tools/memberrefs.py` | The member scan above |
+| `installer/install.ps1` | Windows installer: finds Zeepkist through Steam, installs BepInEx (from its GitHub release), ZeepSDK and Couch Party (from ours) unless there, sets up sync; `-Uninstall` removes exactly what it added (list in `BepInEx\couchparty-install.txt`). Run from the web (`irm ... \| iex`) or from a bundle with a `files\` folder. ASCII only (PowerShell 5.1) |
+| `installer/make-bundle.sh` | An offline bundle for another PC, copied from the game PC: the same versions, plus the Cartographer, maps and the sync address (`SYNC_ADDRESS`, `MAP_FOLDERS`); the zip stays in `dist/` |
+| `installer/release-assets.sh` | The files a GitHub release needs (see Packaging) |
 | `tools/deploy.sh` | Build on Linux, copy the DLL to the game PC over SSH, fetch `LogOutput.log`. Host and paths come from environment variables, never the repo |
 
 Saved data: `%AppData%\Zeepkist\Mods\com.skofdo.couchparty\`. Config:
@@ -169,7 +184,8 @@ timestamp and the race time).
 ## Stat rules in short (details in the README)
 
 - **Car-to-car hit:** at least about 11 km/h of impact, once per pair per second. The **rammer** is
-  whoever was moving towards the other car faster.
+  whoever was moving towards the other car faster. A car that was rammed a moment before and is pushed into
+  a third car is still the rammer of that hit (decided 2026-12-08: no "who started it" rule).
 - **Knockout:** only the rammed player is marked, with the rammer as the culprit.
   - **How long the mark lasts:** 3 s if they stay on their wheels; in the air, until they've been back on the
     real track for 1 s; at most 15 s.
@@ -218,10 +234,39 @@ timestamp and the race time).
   - PC names: each PC learns its key's name from the server and shares it in `MachineNames`; profiles
     store `Created` (earliest wins) and `CreatedOn` (machine id).
   - Seasons come from Start fresh.
+  - Shared maps (1.6.0): `SyncDoc.Maps` and `SyncDoc.Pictures` (the adventure levels' pictures: the user, 2026-12-08, "this is just between my friends so what's in the sync is not public"; they are renders of the game's levels, so never in the repo or a release), not in the save file (`WithoutMaps` keeps a changed list from rewriting it).
+    Files are sent before the document that names them, downloaded after, checked against their hash, and written
+    with the list's time so the copy reads back as the same version. Names are checked (`SharedMaps.ValidKey`):
+    a map can only land in `Levels/<folder>/<map>/`.
 - **Version guard:** every upload records `WrittenBy` (mod version). An older mod only downloads, and
   shows "update the mod on this PC", so it can't drop newer stat fields.
-- **Server:** keys are per PC (`python /app/server.py addkey|listkeys|removekey <name>` inside the
+- **Server:** stores shared maps' files in `data/files/<sha256>` (checked on upload, never deleted). Keys are per PC (`python /app/server.py addkey|listkeys|removekey <name>` inside the
   container); see `server/README.md`.
+
+## The race view (from the Cartographer, 2026-12-08)
+
+The user decided on 2026-12-01 that the after-race 3D view belongs in Couch Party, with a switch to turn it off,
+so a friend's PC gets it from one public mod. `MapOverlay.cs` and `Map3D.cs` are copies of the Cartographer's files
+with these changes only: namespace, the helpers in `MapHelpers.cs`, player names straight from `Store.GetSlotProfile`,
+no performance timers, layer 30 downwards. `MapOverlay.RaceViewOn` is read by the Cartographer (reflection), which
+then keeps its own race view shut; `BotDriving()` reads `Cartographer.InputTape.Driving` the same way, so no race
+view opens between the runs the Cartographer drives. **Road colours** (2026-12-08): the map's copies are coloured per vertex, and a road piece's tarmac shares every vertex
+with its concrete body, so each sub-mesh must get vertices of its own (`Map3D.Matte`); otherwise the sub-mesh listed
+last colours the top, and slopes and curves (which list the tarmac first) come out beige, "sand". Materials go with
+sub-meshes in order for every level of detail; the Cartographer's matching of sub-meshes "by place" was a wrong guess
+and is gone here (the Cartographer's own copy still has the bug).
+Two cams: the **free cam** (what it opens with) and the **ride along cam** (Y; LB / RB another player's run, d-pad the
+marks). The hint bar along its bottom shows the controller only, with icons that carry no brand's letters (face buttons
+as four dots with the one meant lit, bumpers flat, triggers tall, both L / R), so one bar fits Xbox and Nintendo pads at
+once; the keyboard keys work but are only in the README. **Lost wheels** (2026-12-08) are the first
+mark that comes from `StatsTracker` (`MapOverlay.WheelLost`, called where the wheel is counted): a wheel's outline in five dashes
+(`Map3D.Wheel`, D of `mockups/race-view-wheel-v4.png`). A whole tyre with a red minus (F) was tried in the game first: a wheel
+mostly comes off where the car hit something, and on top of that hit's burst it was "a bit too much". The outline is
+5.8 m across so an obstacle's burst (4 m) shows through its middle, and the ring takes the place of a hit mark the same
+player was in up to half a second before (`Map3D.Hit`), so the two are one picture, not two side by side.
+**Still to do:** it detects crashes, ejects, car-to-car hits
+and cats itself, with the same rules as `StatsTracker` (11 km/h, once per pair per second, the rammer): take them
+from `StatsTracker` too so the map and the stats can't disagree; its log lines are `LogInfo`, not `Plugin.Debug`.
 
 ## Timing
 

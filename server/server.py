@@ -2,7 +2,9 @@
 """Couch Party sync server.
 
 A tiny storage server for the Couch Party Zeepkist mod. It keeps one JSON document (profiles,
-stats, leaderboards) and lets PCs with a valid key download and upload it. All merging happens
+stats, leaderboards, the list of shared maps) and lets PCs with a valid key download and upload it.
+The shared maps' files are stored apart from it, each under the SHA-256 of its content
+(GET / PUT /api/files/<sha256>), so the document stays small and a file is stored once. All merging happens
 in the mod; the server only stores the newest version and refuses uploads based on an old one
 (optimistic locking with ETag / If-Match), so two PCs syncing at once can't overwrite each other.
 
@@ -22,6 +24,8 @@ Settings (environment variables):
     HISTORY_DAYS  ... and every version younger than this      (default: 30)
     MAX_BODY      biggest accepted upload in bytes             (default: 20 MB)
 
+Files: files/<sha256>, never changed (the name is the content's hash) and not deleted.
+
 History: every upload is kept in history/ as rev-NNNNNN.json. A version goes only when it is
 both older than the newest HISTORY and older than HISTORY_DAYS days. An upload that wipes
 (Start fresh), deletes a player or resets one also keeps the version before it for good, in
@@ -29,6 +33,7 @@ history/kept/, with a line in history/kept/log.jsonl saying what happened and wh
 """
 
 import fcntl
+import hashlib
 import hmac
 import json
 import os
@@ -57,6 +62,8 @@ HISTORY_DIR = os.path.join(DATA_DIR, "history")
 KEPT_DIR = os.path.join(HISTORY_DIR, "kept")
 KEPT_LOG = os.path.join(KEPT_DIR, "log.jsonl")
 LOCK_FILE = os.path.join(DATA_DIR, ".write.lock")
+FILES_DIR = os.path.join(DATA_DIR, "files")
+FILE_NAME = re.compile(r"^[0-9a-f]{64}$")
 
 # The first Couch Party version whose merge respects "Undone" (an undo written by this server).
 # A restored document says it was written by at least this, so older mods only download it.
@@ -339,6 +346,7 @@ def key_name(token: str):
 
 class Handler(BaseHTTPRequestHandler):
     pc_name = None  # name of the key that made this request (see authorize)
+    file_hash = None  # /api/files/<sha256>: the hash (see route)
     server_version = "CouchPartySync/1"
     # HTTP/1.1 so "Expect: 100-continue" uploads get their go-ahead (Unity and Apache use it);
     # with HTTP/1.0 the client waits for the go-ahead while the server waits for the data.
@@ -372,6 +380,10 @@ class Handler(BaseHTTPRequestHandler):
         for name in ("/api/data", "/api/health"):
             if path.endswith(name):
                 return name
+        head, _, last = path.rpartition("/")
+        if head.endswith("/api/files") and FILE_NAME.match(last):
+            self.file_hash = last
+            return "/api/files"
         return None
 
     def authorize(self):
@@ -407,6 +419,8 @@ class Handler(BaseHTTPRequestHandler):
         route = self.route()
         if route == "/api/health":
             return self.send(200, b'{"ok":true}')
+        if route == "/api/files":
+            return self.get_file()
         if route != "/api/data":
             return self.error(404, "not found")
         if self.authorize() is None:
@@ -418,8 +432,41 @@ class Handler(BaseHTTPRequestHandler):
             body = f.read()
         self.send(200, body, headers={"ETag": f'"{revision}"'})
 
+    def get_file(self):
+        if self.authorize() is None:
+            return
+        path = os.path.join(FILES_DIR, self.file_hash)
+        if not os.path.exists(path):
+            return self.error(404, "no such file")
+        with open(path, "rb") as f:
+            body = f.read()
+        self.send(200, body, content_type="application/octet-stream")
+
+    def put_file(self):
+        """Stores a shared map's file under the SHA-256 of its content (checked)."""
+        who = self.authorize()
+        if who is None:
+            return
+        body = self.read_body()
+        if body is None:
+            return self.error(413, "body missing or too large")
+        if hashlib.sha256(body).hexdigest() != self.file_hash:
+            return self.error(400, "content doesn't match its hash")
+        path = os.path.join(FILES_DIR, self.file_hash)
+        if not os.path.exists(path):
+            os.makedirs(FILES_DIR, exist_ok=True)
+            tmp = f"{path}.{threading.get_ident()}.tmp"  # two PCs may send the same file at once
+            with open(tmp, "wb") as f:
+                f.write(body)
+            os.replace(tmp, path)
+            self.log_message("FILE by %s: %s (%d bytes)", who, self.file_hash[:12], len(body))
+        self.send(200, b'{"ok":true}')
+
     def do_PUT(self):
-        if self.route() != "/api/data":
+        route = self.route()
+        if route == "/api/files":
+            return self.put_file()
+        if route != "/api/data":
             return self.error(404, "not found")
         who = self.authorize()
         if who is None:

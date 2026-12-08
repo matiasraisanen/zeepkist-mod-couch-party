@@ -44,6 +44,13 @@ namespace CouchParty
         /// </summary>
         public List<DateTime> Undone { get; set; } = new List<DateTime>();
 
+        /// <summary>Shared maps by "folder/map" (SharedMaps). Not part of the save file: the maps are on disk.</summary>
+        public Dictionary<string, SharedMap> Maps { get; set; } = new Dictionary<string, SharedMap>();
+
+        /// <summary>The pictures of the adventure levels (AdventureThumbs), all of them as one entry like a map's.
+        /// Null: no PC has shared any. Not part of the save file either.</summary>
+        public SharedMap Pictures { get; set; }
+
         private static readonly JsonSerializerSettings Settings = new JsonSerializerSettings
         {
             NullValueHandling = NullValueHandling.Ignore,
@@ -119,6 +126,31 @@ namespace CouchParty
 
         private static string DataUrl => Plugin.SyncUrl.Value.Trim().TrimEnd('/') + "/api/data";
 
+        /// <summary>A shared map's file on the server, by the SHA-256 of its content.</summary>
+        internal static UnityWebRequest FileRequest(string method, string hash, byte[] body = null)
+        {
+            var req = new UnityWebRequest(Plugin.SyncUrl.Value.Trim().TrimEnd('/') + "/api/files/" + hash, method)
+                { downloadHandler = new DownloadHandlerBuffer(), timeout = 60 };
+            if (body != null)
+            {
+                req.uploadHandler = new UploadHandlerRaw(body);
+                req.SetRequestHeader("Content-Type", "application/octet-stream");
+            }
+            req.SetRequestHeader("Authorization", "Bearer " + Plugin.SyncKey.Value.Trim());
+            return req;
+        }
+
+        /// <summary>The document without the map list, to tell whether the saved data changed.</summary>
+        private static string WithoutMaps(SyncDoc doc)
+        {
+            var maps = doc.Maps;
+            var pictures = doc.Pictures;
+            doc.Maps = null;
+            doc.Pictures = null;
+            try { return doc.ToJson(); }
+            finally { doc.Maps = maps; doc.Pictures = pictures; }
+        }
+
         private static UnityWebRequest Request(string method, string body = null, string ifMatch = null)
         {
             var req = new UnityWebRequest(DataUrl, method) { downloadHandler = new DownloadHandlerBuffer(), timeout = 20 };
@@ -180,12 +212,18 @@ namespace CouchParty
                         catch (Exception e) { Plugin.Log.LogWarning($"Backup before sync failed: {e.Message}"); }
                     }
                     var local = Store.ToSyncDoc();
+                    var shared = new Dictionary<string, SharedMap>();
+                    try { shared = SharedMaps.ScanShared(); }
+                    catch (Exception e) { Plugin.Log.LogWarning($"Shared maps: couldn't read the shared folders: {e.Message}"); }
+                    local.Maps = shared;
+                    try { local.Pictures = SharedMaps.ScanPictures(); }
+                    catch (Exception e) { Plugin.Log.LogWarning($"Shared maps: couldn't read the adventure pictures: {e.Message}"); }
                     var merged = remote == null ? local : Merge(local, remote);
                     foreach (var kv in merged.JoinedProfiles.Where(kv => local.JoinedProfiles == null || !local.JoinedProfiles.ContainsKey(kv.Key)))
                         Plugin.Log.LogInfo($"Sync: profile {kv.Key} was the same Steam friend as {kv.Value}; joined them.");
                     local.WrittenBy = merged.WrittenBy; // the version stamp alone isn't a change worth saving
                     string mergedJson = merged.ToJson();
-                    if (mergedJson != local.ToJson()) Store.ApplySyncDoc(SyncDoc.FromJson(mergedJson));
+                    if (WithoutMaps(merged) != WithoutMaps(local)) Store.ApplySyncDoc(SyncDoc.FromJson(mergedJson));
 
                     // Version guard: data from a newer mod may contain fields this version doesn't know,
                     // and uploading would drop them. Keep what we downloaded, but don't upload.
@@ -199,15 +237,26 @@ namespace CouchParty
                             try { ZeepSDK.Messaging.MessengerApi.LogWarning($"Couch Party: update the mod on this PC (server data is from {remote.WrittenBy}).", 10f); }
                             catch { /* messenger not ready */ }
                         }
+                        yield return SharedMaps.Download(merged, new SharedMaps.Result()); // maps still come down
                         yield break;
                     }
                     merged.WrittenBy = Plugin.Version;
                     mergedJson = merged.ToJson();
 
                     // 3) Upload, unless the server already has exactly this.
+                    var maps = new SharedMaps.Result();
                     if (remote != null && mergedJson == remote.ToJson())
                     {
-                        Done("Up to date");
+                        yield return SharedMaps.Download(merged, maps);
+                        Done(MapsDone("Up to date", maps));
+                        yield break;
+                    }
+                    var sent = new SharedMaps.Result();
+                    yield return SharedMaps.Upload(merged, remote, local, sent);
+                    if (sent.Error != null)
+                    {
+                        LastError = "Shared maps: " + sent.Error;
+                        _retry = true;
                         yield break;
                     }
                     using (var put = Request("PUT", mergedJson, etag))
@@ -225,7 +274,8 @@ namespace CouchParty
                             yield break;
                         }
                     }
-                    Done(remote == null ? "Uploaded (first sync)" : "Synced");
+                    yield return SharedMaps.Download(merged, maps);
+                    Done(MapsDone(remote == null ? "Uploaded (first sync)" : "Synced", maps, sent.Count));
                     yield break;
                 }
                 LastError = "The server kept changing during sync. Try again in a moment.";
@@ -242,6 +292,18 @@ namespace CouchParty
                     _dirtySince = Time.unscaledTime + RetryAfter - Debounce; // Tick waits Debounce after this
                 }
             }
+        }
+
+        private static string MapsDone(string result, SharedMaps.Result got, int filesSent = 0)
+        {
+            if (got.Error != null)
+            {
+                LastError = "Shared maps: " + got.Error;
+                _retry = true;
+            }
+            if (got.Count > 0) result += $", {got.Count} map(s) downloaded";
+            if (filesSent > 0) result += $", {filesSent} map file(s) sent";
+            return result;
         }
 
         private static void Done(string result)
@@ -299,6 +361,8 @@ namespace CouchParty
                 JoinedProfiles = MergeJoined(a.JoinedProfiles, b.JoinedProfiles),
                 DeletedProfiles = MergeDeleted(a.DeletedProfiles, b.DeletedProfiles),
                 Undone = undone,
+                Maps = SharedMaps.Merge(a.Maps, b.Maps),
+                Pictures = SharedMaps.Newer(a.Pictures, b.Pictures),
             };
             result.Profiles.RemoveAll(p => result.DeletedProfiles.ContainsKey(p.Id));
             DropResetAndDeletedTimes(result); // before joining: each profile's own reset applies to its own times

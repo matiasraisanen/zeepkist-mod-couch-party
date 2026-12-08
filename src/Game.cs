@@ -374,6 +374,26 @@ namespace CouchParty
         internal static bool IsValidRaceTime(float t) => IsValidTime(t);
 
         /// <summary>A total duration (0 shows as 0:00.000, not DNF).</summary>
+        private static System.Globalization.CultureInfo _clockCulture;
+        private static string _clockPattern;
+
+        /// <summary>A time of day in the PC's own style (12 or 24 hours), but always with a colon: Finnish Windows writes
+        /// 21.09, which the user reads as a date (2026-12-08: "let's use format 21:09").</summary>
+        public static string Clock(DateTime time)
+        {
+            if (_clockCulture == null)
+            {
+                var c = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.CurrentCulture.Clone();
+                c.DateTimeFormat.TimeSeparator = ":";
+                _clockPattern = c.DateTimeFormat.ShortTimePattern.Replace('.', ':');   // some put the dot in the pattern itself
+                _clockCulture = c;
+            }
+            return time.ToString(_clockPattern, _clockCulture);
+        }
+
+        /// <summary>The date in the PC's own style and the time as Clock writes it.</summary>
+        public static string DateClock(DateTime time) => time.ToString("d") + " " + Clock(time);
+
         public static string FormatDuration(double seconds) => seconds <= 0 ? "0:00.000" : FormatTime((float)seconds);
 
         public static string FormatTime(float seconds)

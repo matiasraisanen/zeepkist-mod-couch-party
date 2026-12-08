@@ -31,16 +31,33 @@ Mockups at 1080p with four players. Click an image for the full size.
 - **🏆 Leaderboards per map:** every race is saved. The results screen shows **NEW PB**, the gap to the record, and a banner when the record falls. **NEW MAP RECORD!** pops up the moment someone crosses the line.
 - **📊 Stats and Hall of Fame:** lifetime stats per player (records, crashes, car-to-car hits, knockouts, jumps, flips, spins and more), and gold, silver and bronze in every category.
 - **🌙 Tonight:** the evening's standings, awards and every map played tonight.
+- **🎁 Unlock cosmetics:** collect the adventure's gifts with a button, so every soapbox, hat and colour can be used in the profiles' outfits.
+- **🗺️ Race view:** after a race, the track in 3D with everyone's run drawn on it: where they crashed, rammed each other and hit a cat.
 - **⭐ Favourite maps:** star the maps you like on the map selection screen, then play them all in a random order.
-- **🔄 Sync and backups:** automatic backups, and optional sync between PCs through your own small server.
+- **🔄 Sync and backups:** automatic backups, and optional sync between PCs through your own small server. Maps you make can be shared too.
+- **⬆️ Updates itself:** a new version is downloaded when the game starts, and used from the next start.
 
 ## Install
 
-Requires **ZeepSDK** (Modkist installs it together with BepInEx).
+**The easy way:** close Zeepkist, open **PowerShell** (Start menu, type `powershell`) and paste this line:
+
+```powershell
+irm https://github.com/matiasraisanen/zeepkist-mod-couch-party/releases/latest/download/install.ps1 | iex
+```
+
+It finds Zeepkist through Steam and installs Couch Party. It also installs BepInEx and ZeepSDK if the game doesn't have them yet. It asks for your sync server's address and key; press Enter to skip that. To remove everything it installed:
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/matiasraisanen/zeepkist-mod-couch-party/releases/latest/download/install.ps1))) -Uninstall
+```
+
+**By hand:** Couch Party needs **ZeepSDK** (Modkist installs it together with BepInEx).
 
 1. Copy `CouchParty.dll` into `<Zeepkist folder>\BepInEx\plugins\`.
    In Steam: right-click Zeepkist > Manage > Browse local files.
 2. Start the game.
+
+**Updates:** when the game starts, Couch Party asks GitHub for a newer version. If there is one, it downloads it, and the next start uses it. A message tells you when that happens. To only be told, set `Install updates` to `false` in the config. To turn it off, set `Check for updates` to `false`.
 
 ## How to use
 
@@ -72,8 +89,13 @@ Requires **ZeepSDK** (Modkist installs it together with BepInEx).
   - **Delete** removes the profile, its stats and its times for good, on every synced PC. Adding the same player again makes a new profile that starts from nothing.
 - **Leaderboard:** every map, as best per player or all runs. **x** removes a time.
 - **Stats:** one player's stats on one screen. Click the name (▼) to pick someone else. The headline is how many map records they hold. **Tonight** (or F9) shows only this evening, with "Fastest on" maps instead of records.
-- **Hall of Fame:** the top 3 in each category, like Crash king, Speed demon, Demolition derby, Wheel snatcher, Moon landing, Acrobat, Spin doctor, Moonwalker and Cat lover.
-- **Tonight:** the evening's standings, **Tonight's awards** and every map played tonight with who's fastest on it. **Start a new evening** resets it.
+- **Hall of Fame:** the top 3 in each category, like Crash king, Speed demon, Demolition derby, Wheel snatcher, Moon landing, Acrobat, Spin doctor, Moonwalker and Cat lover. Finishing with wheels missing has a trophy for every case: Tricycle (three wheels left), Bicycle (two), Unicycle (one) and No-wheel hero (none).
+- **Tonight:** the evening's standings, **Tonight's awards** and, below them, every map played tonight with who's fastest on it. The awards are the same trophies as in the Hall of Fame, counted for this evening only: a card shows who leads a trophy once someone has earned it. If players are level, the card names them all. **Start a new evening** resets it.
+- **Unlock cosmetics:** the adventure's gifts, set by set, with how many this Steam account has collected.
+  - **Collect :D** collects the rest of one set. **Collect them all :D** collects every set. No driving needed.
+  - The soapboxes, hats, colours and wheels are unlocked for the Steam account that is running the game on this PC. After that every profile can wear them.
+  - **Careful:** when a set is complete, the game also gives that set's Steam achievement to that Steam account. An achievement can't be taken back.
+  - The game's popup for each gift is not shown. The page says what was collected.
 - **Backups** and **Sync:** see below.
 
 </details>
@@ -102,6 +124,31 @@ Requires **ZeepSDK** (Modkist installs it together with BepInEx).
 - **Right, this race and the evening:** each player's top speed, longest jump, hits, knockouts, wheels lost and cats (best in gold), up to 5 **moments** ("0:12 Alice knocked out Bob"), and **Tonight**: the evening's standings. **Fastest on** counts on how many of tonight's maps you have the fastest time.
 
 A new evening starts after 6 hours without racing (`New evening after hours` in the config). Restarting the game doesn't reset it. Tonight is this PC only.
+
+</details>
+
+<details>
+<summary><b>The race view</b></summary>
+
+When the results screen opens after a local race, the track is shown in 3D on top of it, with each player's latest run drawn in their colour. Close it with **A** or **B** (or **Enter** / **Esc**) to get to the results.
+
+| Mark | What it means |
+|---|---|
+| Red X | A crash |
+| Green X | The player jumped out (Y). A thin grey line follows the driver through the air |
+| White burst | One car rammed another. The dot has the rammer's colour |
+| Orange burst | A car drove into a loose obstacle (cone, hay bale...) |
+| Pink heart | A car hit a cat |
+| Dashed ring | A car lost a wheel there while still racing. Wheels that break off in the crash itself get no mark |
+| Gold gem | A gift on this map that you haven't collected yet |
+
+- **Free cam:** the view opens with it. The left stick turns the view, the right stick moves it, **RT / LT** zoom.
+- **Ride along cam:** **Y** (or **Q**) switches between the two cams. A ring rides on one player's run: the left stick slides it along the run, the right stick looks around it, **RT / LT** zoom. **LB / RB** take another player's run. The **d-pad** jumps to the run's next or previous mark.
+- **A** or **B** closes the view.
+- The bar at the bottom of the view shows these controls. It shows each button by where it sits on the controller, not by its letter, so it is right for Xbox, Nintendo and PlayStation controllers.
+- **Earlier runs:** **X** (or **E**) adds the earlier runs on this map, faded.
+- It also lists each player's runs, finishes and best time on this map since it was loaded.
+- **To turn it off,** set `Show after a race` to `false` under `[Race view]` in the config. `Ride along cam` there decides which cam the view opens with (the free cam, unless you change it). Switching cams with **Y** lasts only until you close the view. The same file has `Show minimap` under `[Map]`: a small map in a corner while driving, off by default.
 
 </details>
 
@@ -198,6 +245,10 @@ Share profiles, stats and leaderboards between PCs, for example at a friend's pl
 
 **The key works like a password.** Anyone who has it can read and change all your synced data. Don't share it or post it anywhere. Give each PC its own key, so you can remove one PC's key without changing the others ([Managing keys](server/README.md#managing-keys)).
 
+**Sharing maps:** name the folders in the game's `Levels` folder whose maps this PC shares, in the config: `Shared map folders = Track Builder maps; My maps` (separated by `;`). Every PC that syncs downloads them into folders with the same names, so they show up in the game's level browser. A newer copy of a map replaces an older one. A map you delete comes back from the other PCs, so delete it on every PC, or move it out of the shared folder. To not download maps, set `Download maps` to `false`.
+
+**Pictures of the adventure levels:** if a PC has its own pictures of the adventure levels in `BepInEx\adventure-thumbnails` (one `.jpg` for each level, named after the level's UID), the game shows them in place of its own small thumbnails, and bigger. Sync sends them to the other PCs, so one PC with the pictures is enough. The mod does not come with any pictures. To not share or download them, set `Adventure pictures` to `false` under `[Sync]`. To not show them, see `[Map pictures]` in the config. On the level browser the picture of a map made by the track builder is shown bigger too.
+
 It syncs when the game starts, a few seconds after each race or profile change, and with **Sync now**. **Sync: On / Off** pauses syncing on this PC and keeps the settings. **Forget on this PC** stops syncing. **Keep every PC on the same mod version:** a PC with an older version only downloads, and says "update the mod on this PC".
 
 <details>
@@ -209,6 +260,8 @@ It syncs when the game starts, a few seconds after each race or profile change, 
 - Reset and Delete win over older data: a PC that was offline can't bring it back.
 - The same Steam friend added on two PCs is joined into one profile. Profiles made by typing a name are never joined.
 - Each PC is named after its key, so a profile can say "Added on living-room".
+- Maps: every PC gets every shared map. Of two different copies of a map, the one saved last wins. The server stores each file once.
+- Pictures of the adventure levels: all of them travel as one set. Of two different sets, the one saved last wins.
 - Player 1–4 picks and outfits stay per PC, since cosmetic unlocks differ between Steam accounts.
 - The server address and key are stored only in `BepInEx\config\com.skofdo.couchparty.cfg` on each PC.
 

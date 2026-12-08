@@ -39,11 +39,17 @@ namespace CouchParty
         internal static ConfigEntry<bool> SyncEnabled;
         internal static ConfigEntry<string> SyncUrl;
         internal static ConfigEntry<string> SyncKey;
+        internal static ConfigEntry<string> SharedMapFolders;
+        internal static ConfigEntry<bool> DownloadMaps;
+        internal static ConfigEntry<bool> SharePictures;
+        internal static ConfigEntry<bool> CheckForUpdates;
+        internal static ConfigEntry<bool> InstallUpdates;
 
         /// <summary>Set once results for the current round are saved; cleared when a new round starts.</summary>
         internal static bool RecordedThisRound;
 
         private Harmony _harmony;
+        private GameObject _host;
 
         private void Awake()
         {
@@ -75,10 +81,21 @@ namespace CouchParty
             SyncEnabled = Config.Bind("Sync", "Enabled", true, "Sync profiles, stats and leaderboards with your Couch Party server (needs an address and a key).");
             SyncUrl = Config.Bind("Sync", "Server address", "", "Address of your Couch Party server, e.g. https://your-domain.example/couchparty. Set it in the game: F8 > Sync.");
             SyncKey = Config.Bind("Sync", "Key", "", "This PC's key for the server. Set it in the game: F8 > Sync.");
+            SharedMapFolders = Config.Bind("Sync", "Shared map folders", "",
+                "Folders in the game's Levels folder whose maps this PC shares with the others, separated by ';', " +
+                "e.g. Track Builder maps; My maps. Empty = share none.");
+            DownloadMaps = Config.Bind("Sync", "Download maps", true, "Download the maps the other PCs share (into folders of the same names).");
+            SharePictures = Config.Bind("Sync", "Adventure pictures", true,
+                "Share this PC's pictures of the adventure levels (BepInEx/adventure-thumbnails, if it has any) with the others, " +
+                "and download theirs. They replace the game's own thumbnails of those levels (see Map pictures).");
+            CheckForUpdates = Config.Bind("Updates", "Check for updates", true, "Ask GitHub for a newer Couch Party when the game starts.");
+            InstallUpdates = Config.Bind("Updates", "Install updates", true,
+                "Download a newer Couch Party by itself; it runs from the next start. Off: only say that one is out.");
             ExtraBackupFolder = Config.Bind("Backups", "Extra backup folder", "",
                 "Optional second folder that gets a copy of every backup, e.g. C:\\Users\\you\\OneDrive\\CouchParty. Empty = off.");
 
             // Each step runs on its own so one failure can't stop the rest (especially the UI) from starting.
+            Step("remove old copies", Updates.RemoveOldCopies);
             Step("load saved data", () => Store.Load(StorageApi.CreateModStorage(this)));
 
             Step("create UI", () =>
@@ -88,7 +105,12 @@ namespace CouchParty
                 DontDestroyOnLoad(host);
                 host.hideFlags = HideFlags.HideAndDontSave;
                 host.AddComponent<CouchUI>();
+                _host = host;
             });
+
+            // The race view: the track in 3D over the results after a race (MapOverlay, Map3D), and the minimap.
+            Step("race view", () => _host.AddComponent<MapOverlay>().Bind(Config));
+            Step("map pictures", () => _host.AddComponent<AdventureThumbs>().Bind(Config));
 
             Step("patch game", () =>
             {
@@ -109,7 +131,9 @@ namespace CouchParty
                     typeof(Patch_GameMaster_GetResults2),
                     typeof(Patch_RaceResultsUI_OnClose),
                     typeof(Patch_SelectNextLevelMenu_Redraw), typeof(Patch_InterfaceWithLevelSelector_Update),
-                    typeof(Patch_GameMaster_DoNextLevelThing));
+                    typeof(Patch_GameMaster_DoNextLevelThing),
+                    typeof(MapOverlay.Kills.PatchKill), typeof(MapOverlay.Kills.PatchTimeout),
+                    typeof(MapOverlay.PatchResultsOpen), typeof(MapOverlay.PatchResultsClose));
             });
 
             Step("subscribe to race events", () =>
@@ -194,7 +218,8 @@ namespace CouchParty
         {
             if (DebugLogging == null || !DebugLogging.Value) return;
             string race = RoundStartTime >= 0 ? $"race {UnityEngine.Time.time - RoundStartTime:0.00} s" : "no race";
-            Log.LogInfo($"[debug {DateTime.Now:HH:mm:ss.fff} | {race}] {message}");
+            // (invariant: in a Finnish Windows ':' in a format comes out as '.', 20.27.08.872)
+            Log.LogInfo($"[debug {DateTime.Now.ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture)} | {race}] {message}");
         }
     }
 }

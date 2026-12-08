@@ -31,6 +31,7 @@ namespace CouchParty
             public int Crashes, Ejects, Timeouts, WheelsLost;
             public double Distance;
             public float TopSpeed;
+            public float TopSpeedLogged; // the last top speed the debug log told about
 
             // Bumper cars
             public int CarToCarHits, RammedOthers, GotRammed, Knockouts;
@@ -1011,6 +1012,7 @@ namespace CouchParty
                     live.WheelsLost++;
                     live.WheelAt = now;
                     Plugin.Debug($"Player {live.Slot + 1} lost a wheel.{SinceRammed(live)}");
+                    MapOverlay.WheelLost(live.Player, live.Body != null ? live.Body.position : live.Wheels[w].transform.position); // its mark on the race view
                     // Still marked after getting rammed: the wheel goes to the rammer, just like a crash would.
                     if (live.KoArmed && Slots.TryGetValue(live.LastHitBy, out var sniper))
                     {
@@ -1059,9 +1061,13 @@ namespace CouchParty
                     if (speed > live.TopSpeed)
                     {
                         // Logged from 150 km/h up, to check the fastest speeds are real driving, not a fall.
-                        if (speed >= 150f && speed - live.TopSpeed >= 5f)
+                        // Against the last one logged, not the last frame's: speed climbs a little every frame.
+                        if (speed >= 150f && speed - live.TopSpeedLogged >= 5f)
+                        {
+                            live.TopSpeedLogged = speed;
                             Plugin.Debug($"Player {live.Slot + 1} top speed {speed:0} km/h: {wheelsOnTrack} wheel(s) on the track, " +
                                          $"falling {Mathf.Max(0f, -v.y) * 3.6f:0} km/h, {now - live.OnTrackSince:0.0} s since landing.");
+                        }
                         live.TopSpeed = speed;
                         live.TopSpeedAt = now;
                     }

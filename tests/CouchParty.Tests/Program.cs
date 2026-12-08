@@ -469,5 +469,43 @@ void EndToEndUndo()
     }
 }
 
+// ---- Shared maps: the newer copy of a map wins; the same files never flip between PCs
+{
+    SharedMap Map(DateTime when, string by, params string[] hashes) => new SharedMap
+    {
+        Modified = when, By = by,
+        Files = hashes.Select((h, i) => (h, i)).ToDictionary(x => x.i == 0 ? "m.zeeplevel" : $"f{x.i}.jpg", x => x.h),
+    };
+    var ma = new SyncDoc(); var mb = new SyncDoc();
+    ma.Maps["Track Builder maps/knot"] = Map(t0, "A", "aa", "bb");
+    ma.Maps["Mine/one"] = Map(t0, "A", "11");
+    mb.Maps["Track Builder maps/knot"] = Map(t0.AddHours(1), "B", "aa", "cc");   // edited later on B
+    mb.Maps["Theirs/two"] = Map(t0, "B", "22");
+    var mm = Merge(ma, mb);
+    Check("maps: union of both PCs' maps", mm.Maps.Keys.OrderBy(k => k).SequenceEqual(new[] { "Mine/one", "Theirs/two", "Track Builder maps/knot" }));
+    Check("maps: the newer copy wins", mm.Maps["Track Builder maps/knot"].Files["f1.jpg"] == "cc" && mm.Maps["Track Builder maps/knot"].By == "B");
+    Check("maps: merge is the same both ways", JsonConvert.SerializeObject(Merge(mb, ma).Maps.OrderBy(k => k.Key)) == JsonConvert.SerializeObject(mm.Maps.OrderBy(k => k.Key)));
+    var same1 = new SyncDoc(); same1.Maps["F/x"] = Map(t0, "B", "aa");
+    var same2 = new SyncDoc(); same2.Maps["F/x"] = Map(t0, "A", "aa");
+    Check("maps: the same files listed by two PCs settle on one entry", Merge(same1, same2).Maps["F/x"].By == "A" && Merge(same2, same1).Maps["F/x"].By == "A");
+    var old = SyncDoc.FromJson("{\"Profiles\":[],\"Leaderboard\":{\"Levels\":{}}}");
+    Check("maps: a document from before shared maps reads with none", old.Maps != null && old.Maps.Count == 0 && Merge(old, ma).Maps.Count == 2);
+
+    // The adventure levels' pictures: one set, like one map.
+    var pa = new SyncDoc { Pictures = Map(t0, "A", "p1", "p2") };
+    var pc = new SyncDoc { Pictures = Map(t0.AddDays(1), "B", "p1", "p3") };   // drawn again later on B
+    var pd = new SyncDoc { Pictures = Map(t0, "B", "p1") };                    // the same time, a file short
+    Check("pictures: one PC's set reaches the others", Merge(pa, new SyncDoc()).Pictures?.Files.Count == 2 && Merge(new SyncDoc(), pa).Pictures?.By == "A");
+    Check("pictures: the newer set wins, both ways", Merge(pa, pc).Pictures.By == "B" && Merge(pc, pa).Pictures.By == "B");
+    Check("pictures: of two sets of the same time the fuller one stays", Merge(pa, pd).Pictures.Files.Count == 2 && Merge(pd, pa).Pictures.Files.Count == 2);
+    Check("pictures: a document without any reads as none", old.Pictures == null && Merge(old, old).Pictures == null);
+
+    var validKey = typeof(SyncDoc).Assembly.GetType("CouchParty.SharedMaps").GetMethod("ValidKey", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+    bool Valid(string key) { var args = new object[] { key, null, null }; return (bool)validKey.Invoke(null, args); }
+    Check("maps: plain folder/map names are accepted", Valid("Track Builder maps/twist and shout") && Valid("Oma tekemät/sikkura"));
+    Check("maps: names that could write outside the Levels folder are refused",
+          !Valid("../x") && !Valid("a/..") && !Valid("a/b/c") && !Valid("a\\b/c") && !Valid("C:/x") && !Valid("/x") && !Valid("a/") && !Valid(" a/b"));
+}
+
 Console.WriteLine(failures == 0 ? "\nALL PASSED" : $"\n{failures} FAILED");
 return failures;

@@ -126,5 +126,37 @@ class Uploads(unittest.TestCase):
             httpd.shutdown()
 
 
+class Files(unittest.TestCase):
+    def test_files_are_stored_by_their_hash(self):
+        import hashlib
+        server.save_keys({"pc": "k"})
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}/couchparty/api/files/"
+
+        def call(method, name, data=None, key="k"):
+            req = urllib.request.Request(base + name, data=data, method=method, headers={"Authorization": "Bearer " + key})
+            try:
+                with urllib.request.urlopen(req) as res:
+                    return res.status, res.read()
+            except urllib.error.HTTPError as e:
+                e.close()
+                return e.code, b""
+        try:
+            body = b"level data " * 1000
+            h = hashlib.sha256(body).hexdigest()
+            self.assertEqual(call("GET", h)[0], 404)
+            self.assertEqual(call("PUT", h, b"something else")[0], 400)   # name must be the content's hash
+            self.assertEqual(call("PUT", h, body, key="wrong")[0], 401)
+            self.assertEqual(call("PUT", h, body)[0], 200)
+            self.assertEqual(call("PUT", h, body)[0], 200)                # again: fine, stored once
+            self.assertEqual(call("GET", h), (200, body))
+            self.assertEqual(call("GET", h, key="wrong")[0], 401)
+            self.assertEqual(call("GET", "../keys.json")[0], 404)
+            self.assertEqual(call("GET", h[:-1] + "X")[0], 404)
+        finally:
+            httpd.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main()

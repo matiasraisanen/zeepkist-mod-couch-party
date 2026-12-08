@@ -106,6 +106,7 @@ Everything lives in `data/` (not in git):
 | `revision.txt` | Version number of the current data |
 | `history/rev-*.json` | Every version from the last 30 days, and the newest 100 |
 | `history/kept/` | The version from before each Start fresh, Delete or Reset, kept forever, and `log.jsonl` saying who did what. Undo one with `server.py undo` ([RESTORE.md](RESTORE.md)) |
+| `files/` | Files of shared maps (F8 sync, `Shared map folders`), each named by the SHA-256 of its content, stored once and never deleted. About 1 MB per map with its picture |
 | `keys.json` | PC names and their keys |
 
 ## Settings
@@ -116,5 +117,5 @@ Environment variables (set them in `docker-compose.yml` under `environment:`):
 |---|---|---|
 | `HISTORY` | 100 | Old versions always kept, newest first |
 | `HISTORY_DAYS` | 30 | ...and every version younger than this many days |
-| `MAX_BODY` | 20 MB | Largest accepted upload |
+| `MAX_BODY` | 20 MB | Largest accepted upload (the document, or one map file) |
 | `PORT` | 8787 | Port inside the container |
