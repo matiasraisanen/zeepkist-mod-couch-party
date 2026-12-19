@@ -364,6 +364,51 @@ namespace CouchParty
             Runs.RemoveAll(r => r.ProfileId == profileId);
         }
 
+        /// <summary>
+        /// One map's records from two places as one. Two copies of the same record (two PCs' copies when syncing)
+        /// take the higher race and finish counts, as each only counts up. <paramref name="twoKeys"/>: the same map
+        /// saved under two keys (see <see cref="LeaderboardData.KeyFor"/>), whose counts are of different races, so
+        /// they are added up. Runs are joined by id, minus removed ones and ones from before <paramref name="season"/>.
+        /// </summary>
+        public static LevelRecords Join(LevelRecords la, LevelRecords lb, DateTime season, ICollection<string> deletedRunIds, bool twoKeys = false)
+        {
+            var newer = la == null ? lb : lb == null ? la : lb.LastPlayed > la.LastPlayed ? lb : la;
+            var level = new LevelRecords
+            {
+                LevelName = newer.LevelName,
+                Author = newer.Author,
+                LastPlayed = new[] { la?.LastPlayed ?? default, lb?.LastPlayed ?? default }.Max(),
+                Season = season,
+            };
+
+            // Races per machine (this season only).
+            foreach (var side in new[] { la, lb })
+            {
+                if (side?.RacesByMachine == null || side.Season < season) continue;
+                foreach (var kv in side.RacesByMachine)
+                {
+                    level.RacesByMachine.TryGetValue(kv.Key, out var n);
+                    level.RacesByMachine[kv.Key] = twoKeys ? n + kv.Value : Math.Max(n, kv.Value);
+                }
+            }
+
+            // Runs: everything from both sides (this season), once, minus removed ones; each player's fastest few.
+            level.Runs = Trim((la?.Runs ?? new List<RunRecord>()).Concat(lb?.Runs ?? new List<RunRecord>())
+                .Where(r => r != null && !(deletedRunIds?.Contains(r.Id) ?? false) && r.Date.ToUniversalTime() >= season)
+                .GroupBy(r => r.Id).Select(g => g.First()));
+            // Finishes per player (the same on whichever PC merges).
+            foreach (var side in new[] { la?.Best, lb?.Best })
+                foreach (var kv in side ?? new Dictionary<string, BestTime>())
+                {
+                    if (kv.Value == null) continue;
+                    if (!level.Best.TryGetValue(kv.Key, out var have))
+                        level.Best[kv.Key] = new BestTime { ProfileId = kv.Value.ProfileId, Name = kv.Value.Name, Time = kv.Value.Time, Date = kv.Value.Date, Finishes = kv.Value.Finishes };
+                    else have.Finishes = twoKeys ? have.Finishes + kv.Value.Finishes : Math.Max(have.Finishes, kv.Value.Finishes);
+                }
+            level.RebuildBest();
+            return level;
+        }
+
         /// <summary>Recomputes each player's best from the runs (after merging).</summary>
         public void RebuildBest()
         {
@@ -406,6 +451,62 @@ namespace CouchParty
         public void ForgetRun(string runId)
         {
             if (!string.IsNullOrEmpty(runId)) DeletedRunIds.Add(runId);
+        }
+
+        /// <summary>
+        /// The key a map's records are kept under: its author and name ("alice/big loop"), not the game's level id.
+        /// The game can give one map another id on another PC (it remembers a map's id from when it first saw the
+        /// map's folder, while the track builder gives every new version of a map a new id), which split one map's
+        /// leaderboard in two (seen 2026-12-12). The adventure levels' names are fixed, so they work the same way.
+        /// </summary>
+        public static string KeyFor(string name, string author) =>
+            (author ?? "").Trim().ToLowerInvariant() + "/" + (name ?? "").Trim().ToLowerInvariant();
+
+        /// <summary>The key a saved map belongs under; a map without a name keeps the key it has.</summary>
+        public static string KeyOf(string key, LevelRecords level) =>
+            level == null || string.IsNullOrWhiteSpace(level.LevelName) || level.LevelName == Game.UnknownMap
+                ? key : KeyFor(level.LevelName, level.Author);
+
+        /// <summary>Old key -> new key of every map in these leaderboards that is saved under another key.</summary>
+        public static Dictionary<string, string> NewKeys(params LeaderboardData[] boards)
+        {
+            var keys = new Dictionary<string, string>();
+            foreach (var board in boards)
+                foreach (var kv in board?.Levels ?? new Dictionary<string, LevelRecords>())
+                {
+                    string key = KeyOf(kv.Key, kv.Value);
+                    if (key != kv.Key) keys[kv.Key] = key;
+                }
+            return keys;
+        }
+
+        /// <summary>
+        /// Moves maps saved under the game's level id (1.6.0 and older) to <see cref="KeyFor"/>, joining a map saved
+        /// under several keys. <paramref name="keys"/> (from <see cref="NewKeys"/>, of this and the other side when
+        /// syncing) also moves a map cleared by hand under its old key. True if anything moved.
+        /// </summary>
+        public bool Rekey(DateTime season, Dictionary<string, string> keys = null)
+        {
+            keys = keys ?? NewKeys(this);
+            if (keys.Count == 0) return false;
+            bool changed = false;
+            var levels = new Dictionary<string, LevelRecords>();
+            foreach (var kv in Levels)
+            {
+                string key = KeyOf(kv.Key, kv.Value);
+                changed |= key != kv.Key;
+                levels[key] = levels.TryGetValue(key, out var have) ? LevelRecords.Join(have, kv.Value, season, DeletedRunIds, twoKeys: true) : kv.Value;
+            }
+            Levels = levels;
+            var cleared = new Dictionary<string, DateTime>();
+            foreach (var kv in ClearedLevels ?? new Dictionary<string, DateTime>())
+            {
+                string key = keys.TryGetValue(kv.Key, out var k) ? k : kv.Key;
+                changed |= key != kv.Key;
+                if (!cleared.TryGetValue(key, out var t) || kv.Value > t) cleared[key] = kv.Value;
+            }
+            ClearedLevels = cleared;
+            return changed;
         }
 
         public void ClearLevel(string key)
@@ -557,6 +658,12 @@ namespace CouchParty
                     upgraded = true;
                 }
                 level.LoadedLegacyRaces = null;
+            }
+            // Maps saved under the game's level id (1.6.0 and older) go under their name and author.
+            if (Leaderboard.Rekey(SeasonStart))
+            {
+                Plugin.Log.LogInfo($"Leaderboard: maps now kept by name and author, {Leaderboard.Levels.Count} maps.");
+                upgraded = true;
             }
             if (upgraded)
             {

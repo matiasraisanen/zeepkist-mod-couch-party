@@ -88,6 +88,7 @@ It finds Zeepkist through Steam and installs Couch Party. It also installs BepIn
   - **Reset** wipes the player's stats and leaderboard times on every synced PC. The profile stays.
   - **Delete** removes the profile, its stats and its times for good, on every synced PC. Adding the same player again makes a new profile that starts from nothing.
 - **Leaderboard:** every map, as best per player or all runs. **x** removes a time.
+  - A map is known by its name and its maker. So the same map has one leaderboard on every PC, even if the game gives it a different ID on each one. A new version of a map with the same name keeps the old times.
 - **Stats:** one player's stats on one screen. Click the name (▼) to pick someone else. The headline is how many map records they hold. **Tonight** (or F9) shows only this evening, with "Fastest on" maps instead of records.
 - **Hall of Fame:** the top 3 in each category, like Crash king, Speed demon, Demolition derby, Wheel snatcher, Moon landing, Acrobat, Spin doctor, Moonwalker and Cat lover. Finishing with wheels missing has a trophy for every case: Tricycle (three wheels left), Bicycle (two), Unicycle (one) and No-wheel hero (none).
 - **Tonight:** the evening's standings, **Tonight's awards** and, below them, every map played tonight with who's fastest on it. The awards are the same trophies as in the Hall of Fame, counted for this evening only: a card shows who leads a trophy once someone has earned it. If players are level, the card names them all. **Start a new evening** resets it.
@@ -260,7 +261,7 @@ It syncs when the game starts, a few seconds after each race or profile change, 
 - Reset and Delete win over older data: a PC that was offline can't bring it back.
 - The same Steam friend added on two PCs is joined into one profile. Profiles made by typing a name are never joined.
 - Each PC is named after its key, so a profile can say "Added on living-room".
-- Maps: every PC gets every shared map. Of two different copies of a map, the one saved last wins. The server stores each file once.
+- Maps: every PC gets every shared map. Of two different copies of a map, the one saved last wins. The server stores each file once. Sync carries only a map's own files (the level, its index file, pictures and text notes), never programs.
 - Pictures of the adventure levels: all of them travel as one set. Of two different sets, the one saved last wins.
 - Player 1–4 picks and outfits stay per PC, since cosmetic unlocks differ between Steam accounts.
 - The server address and key are stored only in `BepInEx\config\com.skofdo.couchparty.cfg` on each PC.

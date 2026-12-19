@@ -180,8 +180,16 @@ namespace CouchParty
             return level ?? Access.Get<object>(gm, "GlobalLevel");
         }
 
+        public const string UnknownMap = "Unknown map";
+
+        /// <summary>
+        /// The key of the map being played: its author and name (<see cref="LeaderboardData.KeyFor"/>), as the
+        /// game's level id can differ between PCs for one map. A map without a name falls back to the id.
+        /// </summary>
         public static string CurrentLevelKey(GameMaster gm)
         {
+            string name = CurrentLevelName(gm);
+            if (name != UnknownMap) return LeaderboardData.KeyFor(name, CurrentLevelAuthor(gm));
             string hash = null;
             try { hash = LevelApi.CurrentHash; } catch { /* SDK not ready */ }
             if (string.IsNullOrEmpty(hash)) hash = Access.Get<string>(CurrentLevel(gm), "UID");
@@ -191,7 +199,7 @@ namespace CouchParty
         public static string CurrentLevelName(GameMaster gm)
         {
             var name = Access.Get<string>(CurrentLevel(gm), "Name");
-            return string.IsNullOrEmpty(name) ? "Unknown map" : name;
+            return string.IsNullOrEmpty(name) ? UnknownMap : name;
         }
 
         public static string CurrentLevelAuthor(GameMaster gm)

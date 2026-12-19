@@ -21,6 +21,9 @@ void Check(string what, bool ok) { Console.WriteLine($"{(ok ? "PASS" : "FAIL")} 
 var syncType = typeof(SyncDoc).Assembly.GetType("CouchParty.Sync");
 var merge = syncType.GetMethod("Merge", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
 SyncDoc Merge(SyncDoc a, SyncDoc b) => (SyncDoc)merge.Invoke(null, new object[] { a, b });
+// Maps are kept by author and name. The docs below are set up with other keys (the game's level id, as 1.6.0
+// saved them), so every merge also checks that old keys move over.
+string K(string name) => LeaderboardData.KeyFor(name, null);
 
 DateTime t0 = new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc);
 
@@ -67,12 +70,12 @@ var total = PlayerStats.Sum(p1.StatsByMachine.Values);
 Check("totals summed (races 13, wins 5, crashes 9, cats 3)", total.Races == 13 && total.Wins == 5 && total.Crashes == 9 && total.CatsPetted == 3);
 Check("top speed takes max (190)", Math.Abs(total.TopSpeedKmh - 190) < 0.01);
 Check("most rolls in one jump takes max (3)", total.MostRollsInJump == 3);
-var lm = m.Leaderboard.Levels["M"];
+var lm = m.Leaderboard.Levels[K("test-map")];
 Check("runs: union minus deleted (r1, r3)", lm.Runs.Select(r => r.Id).OrderBy(x => x).SequenceEqual(new[] { "r1", "r3" }));
 Check("deleted run stays deleted", m.Leaderboard.DeletedRunIds.Contains("r2") && !lm.Best.ContainsKey("p2"));
 Check("best rebuilt from runs (Alice 27.0)", Math.Abs(lm.Best["p1"].Time - 27f) < 0.001);
 Check("races per machine take max (A 5, B 2 => 7)", lm.RacesPlayed == 7);
-Check("cleared map stays gone", !m.Leaderboard.Levels.ContainsKey("X"));
+Check("cleared map stays gone", !m.Leaderboard.Levels.ContainsKey(K("old")));
 
 var m2 = Merge(b, a);
 Check("merge is symmetric (same JSON both ways)", JsonConvert.SerializeObject(m2.Profiles.OrderBy(p => p.Id).Select(p => new { p.Id, p.Name, R = PlayerStats.Sum(p.StatsByMachine.Values).Races })) ==
@@ -117,7 +120,7 @@ var offline = SyncDoc.Clone(m);                 // a PC that was offline during 
 var p1off = offline.Profiles.Single(p => p.Id == "p1");
 p1off.StatsByMachine["C"] = new PlayerStats { Races = 50, Updated = wipeAt.AddHours(1) }; // old-season numbers, updated after the wipe
 var lateRun = new RunRecord { Id = "late", ProfileId = "p1", Name = "Alice", Time = 40f, Date = wipeAt.AddHours(2).ToLocalTime() };
-offline.Leaderboard.Levels["M"].Runs.Add(lateRun);  // raced after the wipe, while offline
+offline.Leaderboard.Levels[K("test-map")].Runs.Add(lateRun);  // raced after the wipe, while offline
 
 var wiped = SyncDoc.Clone(m);                    // the PC that pressed Start fresh (keep profiles)
 wiped.SeasonStart = wipeAt;
@@ -129,7 +132,7 @@ Check("start fresh: season travels", w.SeasonStart == wipeAt);
 Check("start fresh: profiles kept", w.Profiles.Count == m.Profiles.Count);
 Check("start fresh: old-season stats dropped, even if updated after the wipe", w.Profiles.All(p => p.StatsByMachine.Count == 0));
 Check("start fresh: old runs dropped, run after the wipe kept",
-      w.Leaderboard.Levels.TryGetValue("M", out var wm) && wm.Runs.Select(r => r.Id).SequenceEqual(new[] { "late" }));
+      w.Leaderboard.Levels.TryGetValue(K("test-map"), out var wm) && wm.Runs.Select(r => r.Id).SequenceEqual(new[] { "late" }));
 Check("start fresh: old race counts dropped", wm != null && wm.RacesPlayed == 0);
 Check("start fresh: same result both ways", Merge(wiped, offline).ToJson() == w.ToJson());
 
@@ -183,8 +186,8 @@ var bob = jm.Profiles.SingleOrDefault(p => p.SteamId == 76561190000000042);
 Check("join: one profile left, the older one (bobA)", jm.Profiles.Count(p => p.SteamId == 76561190000000042) == 1 && bob?.Id == "bobA");
 Check("join: newest name wins, created where it was first made", bob?.Name == "Bobby" && bob.Created == t0 && bob.CreatedOn == "A");
 Check("join: stats from both added up (8 races)", bob != null && PlayerStats.Sum(bob.StatsByMachine.Values).Races == 8);
-Check("join: times moved over (best 29.0, both runs)", jm.Leaderboard.Levels["J"].Runs.All(r => r.ProfileId == "bobA") &&
-      Math.Abs(jm.Leaderboard.Levels["J"].Best["bobA"].Time - 29f) < 0.001 && !jm.Leaderboard.Levels["J"].Best.ContainsKey("bobB"));
+Check("join: times moved over (best 29.0, both runs)", jm.Leaderboard.Levels[K("test-map")].Runs.All(r => r.ProfileId == "bobA") &&
+      Math.Abs(jm.Leaderboard.Levels[K("test-map")].Best["bobA"].Time - 29f) < 0.001 && !jm.Leaderboard.Levels[K("test-map")].Best.ContainsKey("bobB"));
 Check("join: same result both ways", JsonConvert.SerializeObject(Merge(jb, ja).Profiles.Select(p => new { p.Id, p.Name, R = PlayerStats.Sum(p.StatsByMachine.Values).Races })) ==
       JsonConvert.SerializeObject(jm.Profiles.Select(p => new { p.Id, p.Name, R = PlayerStats.Sum(p.StatsByMachine.Values).Races })));
 Check("join: remembered (bobB -> bobA)", jm.JoinedProfiles.TryGetValue("bobB", out var into) && into == "bobA");
@@ -232,7 +235,7 @@ dl.RebuildBest();
 db.Leaderboard.Levels["D"] = dl;
 var dm = Merge(da, db);
 Check("delete: profile gone everywhere (even changed later offline)", !dm.Profiles.Any(p => p.Id == "erin") && !Merge(db, da).Profiles.Any(p => p.Id == "erin"));
-Check("delete: their times gone, record freed", !dm.Leaderboard.Levels["D"].Runs.Any() && !dm.Leaderboard.Levels["D"].Best.ContainsKey("erin"));
+Check("delete: their times gone, record freed", !dm.Leaderboard.Levels[K("test-map")].Runs.Any() && !dm.Leaderboard.Levels[K("test-map")].Best.ContainsKey("erin"));
 
 // ---- Reset one player: their stats and their times from before the reset go; newer ones stay
 var ra = new SyncDoc();
@@ -250,9 +253,9 @@ rb.Leaderboard.Levels["R"] = rl;
 var rm = Merge(ra, rb);
 var fayM = rm.Profiles.Single(p => p.Id == "fay");
 Check("reset: profile kept, old stats from an offline PC dropped", PlayerStats.Sum(fayM.StatsByMachine.Values).Races == 0);
-Check("reset: times from before the reset gone, newer one kept (26.0)", rm.Leaderboard.Levels["R"].Runs.Select(r => r.Id).SequenceEqual(new[] { "fr2" }) &&
-      Math.Abs(rm.Leaderboard.Levels["R"].Best["fay"].Time - 26f) < 0.001);
-Check("reset: same result both ways", Merge(rb, ra).Leaderboard.Levels["R"].Runs.Select(r => r.Id).SequenceEqual(new[] { "fr2" }));
+Check("reset: times from before the reset gone, newer one kept (26.0)", rm.Leaderboard.Levels[K("test-map")].Runs.Select(r => r.Id).SequenceEqual(new[] { "fr2" }) &&
+      Math.Abs(rm.Leaderboard.Levels[K("test-map")].Best["fay"].Time - 26f) < 0.001);
+Check("reset: same result both ways", Merge(rb, ra).Leaderboard.Levels[K("test-map")].Runs.Select(r => r.Id).SequenceEqual(new[] { "fr2" }));
 
 // ---- Times kept per player: each player's 10 fastest per map, so a slow player's best never drops off
 var ka = new SyncDoc();
@@ -268,9 +271,9 @@ klb.Runs.Add(new RunRecord { Id = "fast0", ProfileId = "p1", Name = "Alice", Tim
 klb.RebuildBest();
 klb.Best["p1"].Finishes = 55;
 kb.Leaderboard.Levels["K"] = klb;
-var km = Merge(ka, kb).Leaderboard.Levels["K"];
+var km = Merge(ka, kb).Leaderboard.Levels[K("test-map")];
 Check("runs: 10 per player kept, the slow player's best too", km.Runs.Count(r => r.ProfileId == "p1") == 10 && km.Best.ContainsKey("p2"));
-Check("runs: finish count is the higher one, whichever PC merges", km.Best["p1"].Finishes == 55 && Merge(kb, ka).Leaderboard.Levels["K"].Best["p1"].Finishes == 55);
+Check("runs: finish count is the higher one, whichever PC merges", km.Best["p1"].Finishes == 55 && Merge(kb, ka).Leaderboard.Levels[K("test-map")].Best["p1"].Finishes == 55);
 
 // ---- Undone on the server (server.py undo writes "Undone"): the merge ignores those wipes, deletes and resets
 var ua = new SyncDoc();                                     // the server's copy from before, plus the undo
@@ -290,11 +293,11 @@ var uwl = new LevelRecords { LevelName = "test-map", LastPlayed = wipe.AddHours(
 uwl.Runs.Add(new RunRecord { Id = "g2", ProfileId = "gus", Name = "Gus", Time = 24f, Machine = "B", Date = wipe.AddHours(1) });
 uwl.RebuildBest();
 uw.Leaderboard.Levels["U"] = uwl;
-Check("undo: without it, the wipe wins", !Merge(ua, uw).Leaderboard.Levels["U"].Runs.Any(r => r.Id == "g1"));
+Check("undo: without it, the wipe wins", !Merge(ua, uw).Leaderboard.Levels[K("test-map")].Runs.Any(r => r.Id == "g1"));
 ua.Undone.Add(wipe);
 foreach (var (what, um) in new[] { ("restored first", Merge(ua, uw)), ("wiped PC first", Merge(uw, ua)) })
 {
-    Check($"undo Start fresh ({what}): old runs back, the one since kept", um.Leaderboard.Levels["U"].Runs.Select(r => r.Id).OrderBy(x => x).SequenceEqual(new[] { "g1", "g2" }));
+    Check($"undo Start fresh ({what}): old runs back, the one since kept", um.Leaderboard.Levels[K("test-map")].Runs.Select(r => r.Id).OrderBy(x => x).SequenceEqual(new[] { "g1", "g2" }));
     Check($"undo Start fresh ({what}): stats from before back (12)", PlayerStats.Sum(um.Profiles.Single().StatsByMachine.Values).Races == 12);
     Check($"undo Start fresh ({what}): the season is the old one, the undo travels", um.SeasonStart == default && um.Undone.Count == 1);
 }
@@ -304,7 +307,7 @@ var udel = new SyncDoc(); udel.DeletedProfiles["gus"] = del;
 var restoredDel = SyncDoc.Clone(ud); restoredDel.Undone.Add(del);
 Check("undo: without it, the delete wins", !Merge(udel, ud).Profiles.Any());
 var umd = Merge(udel, restoredDel);
-Check("undo delete: the player and their times are back", umd.Profiles.Any(p => p.Id == "gus") && umd.Leaderboard.Levels["U"].Runs.Any(r => r.Id == "g1") && !umd.DeletedProfiles.Any());
+Check("undo delete: the player and their times are back", umd.Profiles.Any(p => p.Id == "gus") && umd.Leaderboard.Levels[K("test-map")].Runs.Any(r => r.Id == "g1") && !umd.DeletedProfiles.Any());
 DateTime reset = t0.AddHours(7);                            // a PC that reset Gus
 var ur = SyncDoc.Clone(ud);
 var gusR = ur.Profiles.Single(); gusR.StatsByMachine.Clear(); gusR.StatsResetAt = reset; gusR.TimesResetAt = reset;
@@ -312,7 +315,49 @@ ur.Leaderboard.Levels["U"].Runs.Clear(); ur.Leaderboard.Levels["U"].RebuildBest(
 var restoredReset = SyncDoc.Clone(ud); restoredReset.Undone.Add(reset);
 var umr = Merge(ur, restoredReset);
 Check("undo reset: stats and times back", PlayerStats.Sum(umr.Profiles.Single().StatsByMachine.Values).Races == 12 &&
-      umr.Leaderboard.Levels["U"].Runs.Any(r => r.Id == "g1") && umr.Profiles.Single().TimesResetAt == default);
+      umr.Leaderboard.Levels[K("test-map")].Runs.Any(r => r.Id == "g1") && umr.Profiles.Single().TimesResetAt == default);
+
+// ---- One map, two level ids (seen 2026-12-12): the game on one PC remembered an old id for the map, the other
+// PC read the real one, and the map had two leaderboards. Maps are kept by author and name now.
+{
+    LevelRecords Map(string at, string machine, int races, params (string id, string who, float time)[] runs)
+    {
+        var l = new LevelRecords { LevelName = "Big Loop", Author = "Alice", LastPlayed = DateTime.Parse(at).ToLocalTime() };
+        l.RacesByMachine[machine] = races;
+        foreach (var r in runs) l.Runs.Add(new RunRecord { Id = r.id, ProfileId = r.who, Name = r.who, Time = r.time, Machine = machine, Date = DateTime.Parse(at) });
+        l.RebuildBest();
+        return l;
+    }
+    string bigLoop = LeaderboardData.KeyFor("Big Loop", "Alice");
+    Check("map key: author and name, any case or spaces", bigLoop == "alice/big loop" && LeaderboardData.KeyFor(" big loop ", "ALICE") == bigLoop);
+
+    var home = new SyncDoc();   // what the server had: home's races under the old id, the friend's under the real one
+    home.Leaderboard.Levels["oldId_alice"] = Map("2026-12-08T19:00:00Z", "A", 3, ("h1", "bob", 31f));
+    home.Leaderboard.Levels["realId_alice"] = Map("2026-12-12T20:00:00Z", "B", 4, ("f1", "bob", 29f), ("f2", "carol", 30f));
+    var one = Merge(home, new SyncDoc());
+    Check("two ids: one leaderboard, under author and name", one.Leaderboard.Levels.Count == 1 && one.Leaderboard.Levels.ContainsKey(bigLoop));
+    var big = one.Leaderboard.Levels[bigLoop];
+    Check("two ids: every run kept, bests from all (Bob 29.0, Carol 30.0)", big.Runs.Count == 3 &&
+          Math.Abs(big.Best["bob"].Time - 29f) < 0.001 && Math.Abs(big.Best["carol"].Time - 30f) < 0.001);
+    Check("two ids: races of both kept (A 3, B 4)", big.RacesByMachine["A"] == 3 && big.RacesByMachine["B"] == 4);
+    Check("two ids: finishes added up (Bob 2)", big.Best["bob"].Finishes == 2);
+
+    var lb = new LeaderboardData();   // one PC with its own races under both ids: they are different races
+    lb.Levels["oldId_alice"] = Map("2026-12-08T19:00:00Z", "A", 3);
+    lb.Levels["realId_alice"] = Map("2026-12-12T20:00:00Z", "A", 2);
+    Check("two ids on one PC: moved, races added up (5)", lb.Rekey(default) && lb.Levels.Count == 1 && lb.Levels[bigLoop].RacesPlayed == 5);
+    Check("two ids on one PC: a second pass changes nothing", !lb.Rekey(default) && lb.Levels[bigLoop].RacesPlayed == 5);
+    var later = new SyncDoc(); later.Leaderboard = lb;
+    Check("two ids: an old copy of the same races doesn't count them twice (5)",
+          Merge(later, home).Leaderboard.Levels[bigLoop].RacesByMachine["A"] == 5 && Merge(home, later).Leaderboard.Levels[bigLoop].RacesByMachine["A"] == 5);
+
+    var cleared = new SyncDoc(); cleared.Leaderboard.ClearedLevels["oldId_alice"] = DateTime.Parse("2026-12-13T00:00:00Z").ToUniversalTime();
+    Check("two ids: a map cleared under an old id stays cleared", !Merge(cleared, home).Leaderboard.Levels.ContainsKey(bigLoop) &&
+          Merge(home, cleared).Leaderboard.ClearedLevels.ContainsKey(bigLoop));
+    var noName = new SyncDoc(); noName.Leaderboard.Levels["someId"] = new LevelRecords { LastPlayed = DateTime.Now };
+    noName.Leaderboard.Levels["someId"].RacesByMachine["A"] = 1;
+    Check("a map without a name keeps its key", Merge(noName, new SyncDoc()).Leaderboard.Levels.ContainsKey("someId"));
+}
 
 // ---- The same, end to end: the real server (server/server.py) keeps the version before a wipe or delete,
 //      `undo` restores it, and PCs syncing afterwards get everything back. Needs python3; skipped without it.
@@ -420,7 +465,7 @@ void EndToEndUndo()
         foreach (var (who, d) in new[] { ("my PC", home), ("friend's PC", friend) })
         {
             Check($"e2e after undo ({who}): both players back, my two profiles joined into one", d.Profiles.Count == 2 && d.Profiles.Count(p => p.SteamId == 7) == 1);
-            Check($"e2e after undo ({who}): runs from before and since (e1, e2, e3)", d.Leaderboard.Levels["L"].Runs.Select(r => r.Id).OrderBy(x => x).SequenceEqual(new[] { "e1", "e2", "e3" }));
+            Check($"e2e after undo ({who}): runs from before and since (e1, e2, e3)", d.Leaderboard.Levels[K("map")].Runs.Select(r => r.Id).OrderBy(x => x).SequenceEqual(new[] { "e1", "e2", "e3" }));
             Check($"e2e after undo ({who}): my races add up (20 + 2), the friend's are back (5)", RacesOf(d, "Me") == 22 && RacesOf(d, "Friend") == 5);
         }
         string serverText; lock (serverLog) serverText = serverLog.ToString();
@@ -442,7 +487,7 @@ void EndToEndUndo()
         Check("e2e: undo the second Start fresh", Py("undo", rev2.ToString()).Contains($"from before revision {rev2}"));
         home = SyncPc(home, homeKey);
         friend = SyncPc(friend, friendKey);
-        Check("e2e after second undo: runs back (e1, e2, e3)", friend.Leaderboard.Levels["L"].Runs.Select(r => r.Id).OrderBy(x => x).SequenceEqual(new[] { "e1", "e2", "e3" }));
+        Check("e2e after second undo: runs back (e1, e2, e3)", friend.Leaderboard.Levels[K("map")].Runs.Select(r => r.Id).OrderBy(x => x).SequenceEqual(new[] { "e1", "e2", "e3" }));
         Check("e2e after second undo: my races add up (22 + 1), counted under their own keys", RacesOf(friend, "Me") == 23 && RacesOf(home, "Me") == 23);
 
         // 3) The friend deletes me; undo brings me back with my times.
@@ -459,7 +504,7 @@ void EndToEndUndo()
         home = SyncPc(home, homeKey);
         friend = SyncPc(friend, friendKey);
         Check("e2e after undoing the delete: I'm back with my races and times", RacesOf(friend, "Me") == 23 &&
-              friend.Leaderboard.Levels["L"].Runs.Count(r => r.ProfileId == myId) == 2 && RacesOf(home, "Me") == 23);
+              friend.Leaderboard.Levels[K("map")].Runs.Count(r => r.ProfileId == myId) == 2 && RacesOf(home, "Me") == 23);
     }
     catch (Exception e) { Check("e2e: ran without errors (" + e.Message + ")", false); }
     finally
@@ -505,6 +550,15 @@ void EndToEndUndo()
     Check("maps: plain folder/map names are accepted", Valid("Track Builder maps/twist and shout") && Valid("Oma tekemät/sikkura"));
     Check("maps: names that could write outside the Levels folder are refused",
           !Valid("../x") && !Valid("a/..") && !Valid("a/b/c") && !Valid("a\\b/c") && !Valid("C:/x") && !Valid("/x") && !Valid("a/") && !Valid(" a/b"));
+    Check("maps: names Windows reads as another name are refused", !Valid("a./b") && !Valid("a/b.") && !Valid("NUL/b") && !Valid("a/com1.txt") && Valid("a/console"));
+
+    var allowedFile = typeof(SyncDoc).Assembly.GetType("CouchParty.SharedMaps").GetMethod("AllowedFile", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+    bool Allowed(string name, bool picture = false) => (bool)allowedFile.Invoke(null, new object[] { name, picture });
+    Check("maps: a map's own kinds of file are carried",
+          Allowed("air mail.zeeplevel") && Allowed("indexdata.zeepindex") && Allowed("air mail_Thumbnail.jpg") && Allowed("built-by.txt") && Allowed("PICTURE.PNG"));
+    Check("maps: programs, scripts and shortcuts are never carried",
+          !Allowed("mod.dll") && !Allowed("run.exe") && !Allowed("go.bat") && !Allowed("go.ps1") && !Allowed("link.lnk") && !Allowed("level.zeeplevel.exe") && !Allowed("noextension"));
+    Check("pictures: only .jpg files are carried", Allowed("Level_A-12.jpg", true) && !Allowed("Level_A-12.png", true) && !Allowed("plugin.dll", true) && !Allowed("notes.txt", true));
 }
 
 Console.WriteLine(failures == 0 ? "\nALL PASSED" : $"\n{failures} FAILED");

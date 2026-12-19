@@ -42,7 +42,7 @@ from NuGet.
 dotnet run --project tests/CouchParty.Tests -c Release
 ```
 
-The tests (95 checks, plus python3 server/test_server.py) cover sync merging (including joining duplicate Steam profiles and PC names, and shared maps), old save files, Start fresh and the version guard. They must
+The tests (109 checks, plus python3 server/test_server.py) cover sync merging (including joining duplicate Steam profiles and PC names, and shared maps), old save files, Start fresh and the version guard. They must
 print `ALL PASSED`.
 
 ```bash
@@ -214,6 +214,13 @@ timestamp and the race time).
 
 - **Merging is done in the mod** (`Sync.Merge`):
   - Runs are a union by id, minus deleted runs and cleared maps.
+  - Maps are keyed by author and name (`LeaderboardData.KeyFor`, "alice/big loop"), not the game's level id
+    (1.6.1): on 2026-12-12 every Track Builder map got two leaderboards, because the game on one PC remembered an old
+    UID for each map (it keeps a map's id from when it first saw the folder; the track builder gives each version a new
+    one) while the friend's PC read the real one. Older saves and documents are moved over on load and in `Sync.Merge`
+    (`Rekey`): the same map under two keys in one leaderboard adds up race and finish counts (different races), two
+    PCs' copies take the higher. A new version of a map under the same name keeps the old times (the user's wish: one
+    set of leaderboards). Favourites still use the UID (this PC only).
   - Stats are kept per PC (newest wins per PC) and summed.
   - Profiles: last write wins. The same Steam ID on two profiles (added on two PCs before syncing) is
     joined into the earliest-created one; `JoinedProfiles` remembers old id -> kept id, and the old
@@ -237,7 +244,9 @@ timestamp and the race time).
   - Shared maps (1.6.0): `SyncDoc.Maps` and `SyncDoc.Pictures` (the adventure levels' pictures: the user, 2026-12-08, "this is just between my friends so what's in the sync is not public"; they are renders of the game's levels, so never in the repo or a release), not in the save file (`WithoutMaps` keeps a changed list from rewriting it).
     Files are sent before the document that names them, downloaded after, checked against their hash, and written
     with the list's time so the copy reads back as the same version. Names are checked (`SharedMaps.ValidKey`):
-    a map can only land in `Levels/<folder>/<map>/`.
+    a map can only land in `Levels/<folder>/<map>/`. File kinds too (`SharedMaps.AllowedFile`): only a map's own kinds
+    (.zeeplevel, .zeepindex, pictures, .txt) and for the adventure pictures only .jpg are listed or written, so a sync key
+    can't be used to drop programs onto other PCs.
 - **Version guard:** every upload records `WrittenBy` (mod version). An older mod only downloads, and
   shows "update the mod on this PC", so it can't drop newer stat fields.
 - **Server:** stores shared maps' files in `data/files/<sha256>` (checked on upload, never deleted). Keys are per PC (`python /app/server.py addkey|listkeys|removekey <name>` inside the

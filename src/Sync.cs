@@ -542,6 +542,11 @@ namespace CouchParty
                 DeletedRunIds = new HashSet<string>((a.DeletedRunIds ?? new HashSet<string>()).Concat(b.DeletedRunIds ?? new HashSet<string>())),
                 ClearedLevels = new Dictionary<string, DateTime>(),
             };
+            // Maps saved under the game's level id by older versions go under their name and author first, so one
+            // map on two PCs is one map even where the game gave it two ids.
+            var newKeys = LeaderboardData.NewKeys(a, b);
+            a.Rekey(season, newKeys);
+            b.Rekey(season, newKeys);
             foreach (var kv in (a.ClearedLevels ?? new Dictionary<string, DateTime>()).Concat(b.ClearedLevels ?? new Dictionary<string, DateTime>()))
                 if (kv.Value >= season && (!result.ClearedLevels.TryGetValue(kv.Key, out var t) || kv.Value > t)) result.ClearedLevels[kv.Key] = kv.Value;
 
@@ -550,37 +555,10 @@ namespace CouchParty
             {
                 a.Levels.TryGetValue(key, out var la);
                 b.Levels.TryGetValue(key, out var lb);
-                var newer = la == null ? lb : lb == null ? la : lb.LastPlayed > la.LastPlayed ? lb : la;
-                var level = new LevelRecords
-                {
-                    LevelName = newer.LevelName,
-                    Author = newer.Author,
-                    LastPlayed = new[] { la?.LastPlayed ?? default, lb?.LastPlayed ?? default }.Max(),
-                };
+                var level = LevelRecords.Join(la, lb, season, result.DeletedRunIds);
 
                 // Cleared by hand and not played since: stays gone.
                 if (result.ClearedLevels.TryGetValue(key, out var cleared) && level.LastPlayed.ToUniversalTime() <= cleared) continue;
-
-                // Races per machine (this season only): each machine only counts up, so the higher number is the newest.
-                level.Season = season;
-                foreach (var side in new[] { la, lb })
-                {
-                    if (side?.RacesByMachine == null || side.Season < season) continue;
-                    foreach (var kv in side.RacesByMachine)
-                        if (!level.RacesByMachine.TryGetValue(kv.Key, out var n) || kv.Value > n) level.RacesByMachine[kv.Key] = kv.Value;
-                }
-
-                // Runs: everything from both sides (this season), once, minus removed ones; each player's fastest few.
-                level.Runs = LevelRecords.Trim((la?.Runs ?? new List<RunRecord>()).Concat(lb?.Runs ?? new List<RunRecord>())
-                    .Where(r => r != null && !result.DeletedRunIds.Contains(r.Id) && r.Date.ToUniversalTime() >= season)
-                    .GroupBy(r => r.Id).Select(g => g.First()));
-                // Finishes per player: the higher count of the two sides (the same on whichever PC merges).
-                level.Best = new Dictionary<string, BestTime>();
-                foreach (var side in new[] { la?.Best, lb?.Best })
-                    foreach (var kv in side ?? new Dictionary<string, BestTime>())
-                        if (kv.Value != null && (!level.Best.TryGetValue(kv.Key, out var have) || kv.Value.Finishes > have.Finishes))
-                            level.Best[kv.Key] = kv.Value;
-                level.RebuildBest();
                 // Nothing left of a map from before the wipe: drop it.
                 if (level.Runs.Count == 0 && level.RacesPlayed == 0 && level.LastPlayed.ToUniversalTime() < season) continue;
                 result.Levels[key] = level;

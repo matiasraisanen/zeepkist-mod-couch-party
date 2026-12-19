@@ -77,7 +77,7 @@ namespace CouchParty
         /// <summary>A map folder on this PC as it would be listed (null if it has no level file).</summary>
         private static SharedMap Read(DirectoryInfo dir)
         {
-            var files = dir.GetFiles().Where(SyncedFile).ToList();
+            var files = dir.GetFiles().Where(f => SyncedFile(f) && AllowedFile(f.Name, picture: false)).ToList();
             if (!files.Any(f => f.Extension.Equals(".zeeplevel", StringComparison.OrdinalIgnoreCase))) return null;
             return new SharedMap
             {
@@ -94,7 +94,7 @@ namespace CouchParty
             if (!(Plugin.SharePictures?.Value ?? true)) return null;
             var dir = new DirectoryInfo(AdventureThumbs.Folder);
             if (!dir.Exists) return null;
-            var files = dir.GetFiles("*.jpg").Where(f => SyncedFile(f) && ValidName(f.Name)).ToList();
+            var files = dir.GetFiles("*.jpg").Where(f => SyncedFile(f) && AllowedFile(f.Name, picture: true)).ToList();
             if (files.Count == 0) return null;
             return new SharedMap
             {
@@ -163,10 +163,35 @@ namespace CouchParty
 
         private static string Key(SharedMap m) => string.Join(",", m.Files.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Value));
 
-        /// <summary>"folder/map" and file names as they may be written to disk: plain names, nothing that climbs out.</summary>
+        /// <summary>"folder/map" and file names as they may be written to disk: plain names, nothing that climbs out,
+        /// and nothing Windows reads as another name (a dot at the end, a device name like NUL or COM1).</summary>
         public static bool ValidName(string name) =>
-            !string.IsNullOrWhiteSpace(name) && name != "." && name != ".." && name.Trim() == name &&
-            name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name.IndexOfAny(new[] { '/', '\\', ':' }) < 0;
+            !string.IsNullOrWhiteSpace(name) && name != "." && name != ".." && name.Trim() == name && !name.EndsWith(".") &&
+            name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name.IndexOfAny(new[] { '/', '\\', ':' }) < 0 &&
+            !Devices.Contains(name.Split('.')[0].Trim());
+
+        private static readonly HashSet<string> Devices = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        };
+
+        // What a map folder holds: the level, the game's index file, its picture, and the track builder's note.
+        private static readonly string[] MapFileTypes = { ".zeeplevel", ".zeepindex", ".jpg", ".jpeg", ".png", ".txt" };
+
+        /// <summary>
+        /// Whether sync may carry this file: a valid name of a kind that belongs there (a map's files; for the
+        /// adventure pictures only .jpg). What other PCs list is not trusted: without this, anyone with a sync key
+        /// could put any file (a program, a shortcut) into every PC's Levels and BepInEx folders. Found by a
+        /// security review of 1.6.0.
+        /// </summary>
+        public static bool AllowedFile(string name, bool picture)
+        {
+            if (!ValidName(name)) return false;
+            string ext = Path.GetExtension(name);
+            return picture ? ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)
+                           : MapFileTypes.Any(t => ext.Equals(t, StringComparison.OrdinalIgnoreCase));
+        }
 
         public static bool ValidKey(string key, out string folder, out string map)
         {
@@ -245,10 +270,17 @@ namespace CouchParty
                     continue;
                 }
                 var missing = new List<KeyValuePair<string, string>>();
+                bool picture = ReferenceEquals(entry, merged.Pictures);
                 try
                 {
                     foreach (var file in entry.Files)
                     {
+                        // Only the kinds of file that belong there are ever written; the rest of the map still comes.
+                        if (!AllowedFile(file.Key, picture))
+                        {
+                            Plugin.Debug($"Shared maps: '{kv.Key}' lists '{file.Key}', which is not a kind of file sync carries: left out.");
+                            continue;
+                        }
                         var fi = new FileInfo(Path.Combine(dir, file.Key));
                         if (!fi.Exists || HashFile(fi) != file.Value) missing.Add(file);
                     }
